@@ -1,0 +1,9 @@
+demo/
+docs/screenshots/
+.claude/
+.githooks/
+.github/
+CLAUDE.md
+AGENTS.md
+DESIGN.md
+NOTICE

@@ -1,0 +1,8 @@
+# FCard third-party notices
+
+## gpui-terminal 0.1.0 (MIT OR Apache-2.0)
+Ideas for the terminal view (run-wise painting, key to escape-sequence table, selection handling)
+in `app/crates/extras/terminal` follow gpui-terminal. No code is linked; it is written for gpui-pre.
+
+## alacritty_terminal 0.26 (Apache-2.0)
+Used unmodified by `app/crates/fcard-io` for the PTY, the event loop and the terminal grid.

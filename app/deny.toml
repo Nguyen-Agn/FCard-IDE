@@ -1,0 +1,40 @@
+[graph]
+all-features = true
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+         "ISC", "Zlib", "Unicode-3.0", "BSL-1.0", "CC0-1.0", "0BSD"]
+exceptions = [
+  { crate = "option-ext", allow = ["MPL-2.0"] },
+  { crate = "cbindgen", allow = ["MPL-2.0"] },
+  { crate = "dwrote", allow = ["MPL-2.0"] },
+]
+
+[advisories]
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[bans]
+wildcards = "deny"
+allow-wildcard-paths = true
+multiple-versions = "warn"
+deny = [
+  { crate = "gpui-kit", wrappers = ["fcard-core", "fcard-extra-tree", "fcard-extra-java", "fcard-extra-focus",
+                                    "fcard-extra-panel", "fcard-extra-graph", "fcard-extra-terminal",
+                                    "fcard-extra-run", "fcard-extra-search"] },
+  { crate = "fcard-extra-tree", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-java", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-focus", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-panel", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-graph", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-terminal", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-run", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-search", wrappers = ["fcard-app"] },
+  # V3 false: gpui-kit-assets pulls a tokio-based reqwest fork; only that http stack may use tokio.
+  { crate = "tokio", wrappers = ["gpui-pre-reqwest", "h2", "hyper", "hyper-rustls", "hyper-util", "tokio-rustls", "tokio-socks", "tokio-util", "tower", "wasm-bindgen-futures"] },
+  { crate = "gpui-pre-reqwest", wrappers = ["gpui-kit-assets"] },
+  { crate = "reqwest" }, { crate = "openssl" }, { crate = "native-tls" },
+]

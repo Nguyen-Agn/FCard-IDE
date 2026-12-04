@@ -1,0 +1,27 @@
+[package]
+name = "fcard-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fcard-core.workspace = true
+fcard-io.workspace = true
+anyhow.workspace = true
+log.workspace = true
+fcard-extra-tree = { path = "../extras/tree" }
+fcard-extra-java = { path = "../extras/java" }
+fcard-extra-focus = { path = "../extras/focus" }
+fcard-extra-panel = { path = "../extras/panel" }
+fcard-extra-graph = { path = "../extras/graph" }
+fcard-extra-terminal = { path = "../extras/terminal" }
+fcard-extra-run = { path = "../extras/run" }
+fcard-extra-search = { path = "../extras/search" }
+
+[[bin]]
+name = "fcard"
+path = "src/main.rs"

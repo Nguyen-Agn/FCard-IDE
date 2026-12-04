@@ -1,0 +1,4 @@
+[toolchain]
+# gpui-pre 0.3.15 uses std APIs (DropGuard, str::trim_prefix) not yet stable in 1.99; dated nightly keeps builds reproducible.
+channel = "nightly-2026-10-04"
+components = ["rustfmt", "clippy"]

@@ -1,0 +1,39 @@
+too-many-lines-threshold = 80
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold = 5
+excessive-nesting-threshold = 4
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+disallowed-methods = [
+  { path = "std::fs::read", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::read_to_string", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::write", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::read_dir", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::create_dir", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::create_dir_all", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::remove_file", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::remove_dir", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::remove_dir_all", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::rename", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::copy", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::metadata", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::canonicalize", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::hard_link", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::read_link", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::exists", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::File::open", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::File::create", reason = "I/O belongs in fcard-io" },
+  { path = "std::fs::OpenOptions::new", reason = "I/O belongs in fcard-io" },
+  { path = "std::process::Command::new", reason = "process spawning belongs in fcard-io" },
+  { path = "std::env::var", reason = "no env access in pure logic" },
+  { path = "std::env::var_os", reason = "no env access in pure logic" },
+  { path = "std::env::vars", reason = "no env access in pure logic" },
+  { path = "std::env::vars_os", reason = "no env access in pure logic" },
+  { path = "std::env::current_dir", reason = "no env access in pure logic" },
+  { path = "std::thread::spawn", reason = "use the GPUI background executor" },
+  { path = "std::net::TcpStream::connect", reason = "no network in this tier" },
+  { path = "std::net::TcpListener::bind", reason = "no network in this tier" },
+  { path = "std::net::UdpSocket::bind", reason = "no network in this tier" },
+]

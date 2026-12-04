@@ -1,0 +1,20 @@
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/stop-gate.sh", "timeout": 900 }] }]
+  },
+  "permissions": {
+    "deny": [
+      "Edit(/app/Cargo.toml)", "Write(/app/Cargo.toml)",
+      "Edit(**/clippy.toml)", "Write(**/clippy.toml)",
+      "Edit(/app/deny.toml)", "Write(/app/deny.toml)",
+      "Edit(/rust-toolchain.toml)", "Write(/rust-toolchain.toml)",
+      "Edit(/Makefile)", "Write(/Makefile)",
+      "Edit(/.githooks/**)", "Write(/.githooks/**)",
+      "Edit(/.claude/**)", "Write(/.claude/**)",
+      "Edit(/.github/**)", "Write(/.github/**)",
+      "Edit(/AGENTS.md)", "Write(/AGENTS.md)",
+      "Edit(/scripts/canary.sh)", "Write(/scripts/canary.sh)",
+      "Bash(git commit --no-verify*)", "Bash(git commit -n*)"
+    ]
+  }
+}
