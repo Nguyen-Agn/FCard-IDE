@@ -233,7 +233,13 @@ impl Workspace {
         };
         let state = doc.state.read(cx);
         let symbol = outline.at(state.cursor()).map(|(p, _)| p);
-        if symbol == doc.symbol || active != Some(ix) {
+        // Also report a caret that left the focused lines within the same symbol.
+        let line = state.cursor_position().line;
+        let left = doc
+            .visible
+            .as_ref()
+            .is_some_and(|r| line != 0 && !r.contains(&line));
+        if (symbol == doc.symbol && !left) || active != Some(ix) {
             return;
         }
         let loc = Location {

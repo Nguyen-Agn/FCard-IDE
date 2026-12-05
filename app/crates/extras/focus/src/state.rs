@@ -344,7 +344,18 @@ impl State {
                 self.carry = outside;
                 self.focus(ws, (&loc.path, sym), window, cx);
             }
-            None => self.unfocus(ws, &loc.path, window, cx),
+            // One line past the end (Enter or an arrow after the closing `}`): grow, keep focus.
+            None => match ws.visible_lines(&loc.path) {
+                Some(r) if loc.line == r.end().saturating_add(1) => {
+                    let grown = *r.start()..=loc.line;
+                    if let Some(e) = self.entries.get_mut(&loc.path) {
+                        e.range = grown.clone();
+                    }
+                    ws.set_visible_lines(&loc.path, Some(grown), window, cx);
+                    self.banner(ws, &loc.path, cx);
+                }
+                _ => self.unfocus(ws, &loc.path, window, cx),
+            },
         }
     }
 

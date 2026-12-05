@@ -6,9 +6,10 @@ pub enum Query<'a> {
     Symbol(&'a str),
     Text(&'a str),
     Command(&'a str),
+    Line(&'a str),
 }
 
-/// Prefix decides: `@` Symbol, `/` Text, `>` Command, else File.
+/// Prefix decides: `@` Symbol, `/` Text, `>` Command, `:` Line, else File.
 #[must_use]
 pub fn parse(input: &str) -> Query<'_> {
     if let Some(r) = input.strip_prefix('@') {
@@ -17,6 +18,8 @@ pub fn parse(input: &str) -> Query<'_> {
         Query::Text(r)
     } else if let Some(r) = input.strip_prefix('>') {
         Query::Command(r.trim_start())
+    } else if let Some(r) = input.strip_prefix(':') {
+        Query::Line(r.trim())
     } else {
         Query::File(input.trim_start())
     }
@@ -34,5 +37,6 @@ mod tests {
         assert_eq!(parse("/ a b"), Query::Text(" a b"));
         assert_eq!(parse(">  run"), Query::Command("run"));
         assert_eq!(parse(""), Query::File(""));
+        assert_eq!(parse(": 12"), Query::Line("12"));
     }
 }

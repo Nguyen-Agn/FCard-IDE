@@ -48,6 +48,8 @@ pub enum Row {
     Text(Hit),
     /// Index into the workspace commands, title, key.
     Command(usize, &'static str, Option<String>),
+    /// 0-based line of the active file.
+    Line(PathBuf, u32),
 }
 
 pub struct SearchView {
@@ -163,6 +165,12 @@ impl SearchView {
             Query::Command(q) => self.query_commands(q, cx),
             Query::Symbol(q) => self.query_symbols(q, cx),
             Query::Text(q) => self.query_text(q.to_owned(), cx),
+            Query::Line(q) => {
+                let line = q.parse::<u32>().ok().and_then(|n| n.checked_sub(1));
+                let path = self.ws.read(cx).active_document().map(|d| d.path.clone());
+                let row = path.zip(line).map(|(p, l)| Row::Line(p, l));
+                self.set_rows(row.into_iter().collect(), cx);
+            }
         }
     }
 
@@ -300,6 +308,10 @@ impl SearchView {
                 ws.update(cx, |ws, cx| ws.open_location(&loc, true, window, cx));
             }
             Row::Symbol(hit) => open_symbol(&ws, hit, window, cx),
+            Row::Line(path, line) => {
+                let loc = Location::line(path, line);
+                ws.update(cx, |ws, cx| ws.open_location(&loc, true, window, cx));
+            }
             Row::Command(ix, ..) => {
                 let action = ws
                     .read(cx)
@@ -401,6 +413,10 @@ fn row_text(row: &Row) -> (SharedString, SharedString) {
                 format!("{name}:{}", h.line + 1).into(),
             )
         }
+        Row::Line(_, line) => (
+            format!("Go to line {}", line + 1).into(),
+            SharedString::default(),
+        ),
         Row::Command(_, title, key) => ((*title).into(), key.clone().unwrap_or_default().into()),
     }
 }

@@ -128,6 +128,8 @@ pub struct Workspace {
     /// Extras' default settings sections (for a fresh settings.json).
     pub(crate) setting_defaults: serde_json::Map<String, serde_json::Value>,
     pub(crate) tab_scroll: ScrollHandle,
+    /// Paths of closed tabs, last closed last.
+    pub(crate) closed: Vec<PathBuf>,
     /// Tab-strip child last scrolled into view, to scroll only on change.
     pub(crate) tab_scrolled: Option<usize>,
     pub(crate) status: Vec<AnyView>,
@@ -286,6 +288,7 @@ impl Workspace {
             extensions: None,
             setting_defaults: serde_json::Map::new(),
             tab_scroll: ScrollHandle::new(),
+            closed: Vec::new(),
             tab_scrolled: None,
             status: Vec::new(),
             handlers: Rc::new(Vec::new()),
@@ -552,7 +555,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let left = self.render_left(cx);
+        let left = self.render_left(window, cx);
         let (right, bottom_view) = (
             self.slots.get(&Slot::Right).cloned(),
             self.slots.get(&Slot::Bottom).cloned(),
@@ -632,6 +635,18 @@ impl Render for Workspace {
             .on_action(cx.listener(|ws, _: &commands::Save, window, cx| ws.save_active(window, cx)))
             .on_action(
                 cx.listener(|ws, _: &commands::CloseTab, window, cx| ws.close_active(window, cx)),
+            )
+            .on_action(cx.listener(|ws, _: &commands::NextTab, window, cx| {
+                ws.cycle_tab(true, window, cx);
+            }))
+            .on_action(cx.listener(|ws, _: &commands::PreviousTab, window, cx| {
+                ws.cycle_tab(false, window, cx);
+            }))
+            .on_action(
+                cx.listener(|ws, _: &commands::ReopenTab, window, cx| ws.reopen_tab(window, cx)),
+            )
+            .on_action(
+                cx.listener(|ws, _: &commands::SaveAll, window, cx| ws.save_dirty(window, cx)),
             )
             .on_action(cx.listener(|ws, _: &commands::Back, window, cx| ws.back(window, cx)))
             .on_action(cx.listener(|ws, _: &commands::Forward, window, cx| ws.forward(window, cx)))

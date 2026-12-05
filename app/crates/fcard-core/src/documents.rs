@@ -25,6 +25,7 @@ use gpui_kit::{
 use crate::{
     contracts::{Location, TextChange, WorkspaceEvent},
     editor::Banner,
+    folding::clamp_scroll,
     notify::{Choice, Level, ask, notify},
     workspace::Workspace,
 };
@@ -271,7 +272,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let state = cx.new(|cx| EditorState::new(window, cx).language(language));
+        let tab = self.tab_size();
+        let state = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(language)
+                .tab_size(tab)
+        });
         // Look the path up by editor: a rename changes it.
         let edits = cx.subscribe_in(
             &state,
@@ -286,6 +292,15 @@ impl Workspace {
         let repaint = cx.observe_in(&state, window, |ws, editor, window, cx| {
             ws.cursor_moved(&editor, window, cx);
             ws.keep_folds(&editor, cx);
+            // Not now: the new offset is only applied by a paint, so clamping from the
+            // observer it notifies would call itself forever.
+            if ws
+                .docs
+                .iter()
+                .any(|d| d.state == editor && d.visible.is_some())
+            {
+                window.on_next_frame(move |_, cx| clamp_scroll(&editor, cx));
+            }
             cx.notify();
         });
         self.docs.push(Document {
@@ -770,6 +785,41 @@ impl Workspace {
         }
     }
 
+    /// Switch to the neighbouring tab, wrapping around.
+    pub(crate) fn cycle_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let n = self.docs.len();
+        if let Some(ix) = self.active.filter(|_| n > 1) {
+            let step = if forward { 1 } else { n - 1 };
+            self.activate((ix + step) % n, true, window, cx);
+        }
+    }
+
+    pub(crate) fn reopen_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(path) = self.closed.pop() {
+            if self.index_of(&path).is_none() {
+                self.open_path(path, window, cx);
+                return;
+            }
+        }
+    }
+
+    pub(crate) fn save_dirty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dirty: Vec<_> = self
+            .docs
+            .iter()
+            .filter(|d| d.is_dirty() && !d.virtual_doc)
+            .map(|d| d.path.clone())
+            .collect();
+        for path in dirty {
+            let opts = SaveOpts {
+                force: false,
+                auto: false,
+                after: After::Nothing,
+            };
+            self.save(path, opts, window, cx);
+        }
+    }
+
     /// D3: a dirty tab asks Save / Discard / Cancel.
     pub fn close_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.document(path) else {
@@ -812,6 +862,7 @@ impl Workspace {
         }
         let doc = self.docs.remove(ix);
         if !doc.virtual_doc {
+            self.closed.push(doc.path.clone());
             self.drop_backup(&doc.path, cx);
             self.emit(WorkspaceEvent::DocumentClosed(doc.path), window, cx);
         }

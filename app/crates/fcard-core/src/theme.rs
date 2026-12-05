@@ -195,6 +195,8 @@ impl Workspace {
             ThemeMode::Light
         };
         Theme::change(mode, None, cx);
+        // Every animation of the app skips itself under GPUI's reduce-motion flag.
+        cx.set_reduce_motion(!self.settings.editor.animations);
         self.apply_scale(window, cx);
     }
 

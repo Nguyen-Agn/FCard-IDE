@@ -1,5 +1,7 @@
 //! Decode/encode file bytes keeping BOM and line endings.
 
+use std::ops::Range;
+
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,9 +55,39 @@ pub fn encode(text: &str, fmt: TextFormat) -> Vec<u8> {
     out
 }
 
+/// Duplicate the whole lines touched by `sel` (bytes): `(at, insert)` makes the copy. `before`
+/// inserts above the block, else below it.
+pub fn copy_lines(text: &str, sel: &Range<usize>, before: bool) -> Option<(usize, String)> {
+    let head = text.get(..sel.start)?;
+    let first = head.rfind('\n').map_or(0, |i| i + 1);
+    // A selection ending at column 0 does not include that line.
+    let end = if sel.end > sel.start && text.get(..sel.end)?.ends_with('\n') {
+        sel.end - 1
+    } else {
+        sel.end
+    };
+    let last = text.get(end..)?.find('\n').map_or(text.len(), |i| end + i);
+    let block = text.get(first..last)?;
+    Some(if before {
+        (first, format!("{block}\n"))
+    } else {
+        (last, format!("\n{block}"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_lines_duplicates_whole_lines() {
+        let t = "a\nbé\nc";
+        assert_eq!(copy_lines(t, &(3..3), true), Some((2, "bé\n".into())));
+        assert_eq!(copy_lines(t, &(3..3), false), Some((5, "\nbé".into())));
+        assert_eq!(copy_lines(t, &(0..2), false), Some((1, "\na".into())));
+        assert_eq!(copy_lines(t, &(6..7), false), Some((7, "\nc".into())));
+        assert_eq!(copy_lines(t, &(4..4), true), None); // inside `é`
+    }
     use proptest::prelude::*;
 
     fn roundtrip(b: &[u8]) {

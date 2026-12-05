@@ -1,8 +1,14 @@
 //! Command registry and keymap (design 5.1, 12).
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
-use gpui_kit::{App, KeyBinding, actions};
+use gpui_kit::{
+    App, KeyBinding, KeyBindingContextPredicate, actions,
+    component::input::{GoToDefinition, ShowCompletions},
+};
 
 use crate::contracts::Command;
 
@@ -19,9 +25,37 @@ actions!(
         CycleTheme,
         ZoomIn,
         ZoomOut,
-        ResetZoom
+        ResetZoom,
+        CopyLineUp,
+        CopyLineDown,
+        ToggleComment,
+        DeleteLine,
+        MoveLineUp,
+        MoveLineDown,
+        SelectLine,
+        NewLineBelow,
+        NewLineAbove,
+        NextTab,
+        PreviousTab,
+        ReopenTab,
+        SaveAll
     ]
 );
+
+/// Bound inside the code editor only: other inputs and the terminal keep these keys.
+const EDITOR_ONLY: [&str; 11] = [
+    "copy-line-up",
+    "copy-line-down",
+    "toggle-comment",
+    "delete-line",
+    "move-line-up",
+    "move-line-down",
+    "select-line",
+    "new-line-below",
+    "new-line-above",
+    "go-to-definition",
+    "completions",
+];
 
 fn always(_: &App) -> bool {
     true
@@ -48,6 +82,111 @@ pub fn core_commands() -> Vec<Command> {
         enabled: always,
     };
     vec![
+        keyboard_only(
+            "toggle-comment",
+            Box::new(ToggleComment),
+            "Toggle Comment",
+            "icons/command.svg",
+            "ctrl-/",
+        ),
+        keyboard_only(
+            "delete-line",
+            Box::new(DeleteLine),
+            "Delete Line",
+            "icons/command.svg",
+            "ctrl-shift-k",
+        ),
+        keyboard_only(
+            "move-line-up",
+            Box::new(MoveLineUp),
+            "Move Line Up",
+            "icons/command.svg",
+            "alt-up",
+        ),
+        keyboard_only(
+            "move-line-down",
+            Box::new(MoveLineDown),
+            "Move Line Down",
+            "icons/command.svg",
+            "alt-down",
+        ),
+        keyboard_only(
+            "select-line",
+            Box::new(SelectLine),
+            "Select Line",
+            "icons/command.svg",
+            "ctrl-l",
+        ),
+        keyboard_only(
+            "new-line-below",
+            Box::new(NewLineBelow),
+            "New Line Below",
+            "icons/command.svg",
+            "ctrl-enter",
+        ),
+        keyboard_only(
+            "new-line-above",
+            Box::new(NewLineAbove),
+            "New Line Above",
+            "icons/command.svg",
+            "ctrl-shift-enter",
+        ),
+        keyboard_only(
+            "go-to-definition",
+            Box::new(GoToDefinition),
+            "Go to Definition",
+            "icons/command.svg",
+            "f12",
+        ),
+        keyboard_only(
+            "completions",
+            Box::new(ShowCompletions),
+            "Show Completions",
+            "icons/command.svg",
+            "ctrl-space",
+        ),
+        keyboard_only(
+            "next-tab",
+            Box::new(NextTab),
+            "Next Tab",
+            "icons/command.svg",
+            "ctrl-tab",
+        ),
+        keyboard_only(
+            "previous-tab",
+            Box::new(PreviousTab),
+            "Previous Tab",
+            "icons/command.svg",
+            "ctrl-shift-tab",
+        ),
+        keyboard_only(
+            "reopen-tab",
+            Box::new(ReopenTab),
+            "Reopen Closed Tab",
+            "icons/command.svg",
+            "ctrl-shift-t",
+        ),
+        keyboard_only(
+            "save-all",
+            Box::new(SaveAll),
+            "Save All",
+            "icons/command.svg",
+            "ctrl-shift-s",
+        ),
+        keyboard_only(
+            "copy-line-up",
+            Box::new(CopyLineUp),
+            "Copy Line Up",
+            "icons/copy.svg",
+            "shift-alt-up",
+        ),
+        keyboard_only(
+            "copy-line-down",
+            Box::new(CopyLineDown),
+            "Copy Line Down",
+            "icons/copy.svg",
+            "shift-alt-down",
+        ),
         keyboard_only(
             "zoom-in",
             Box::new(ZoomIn),
@@ -171,7 +310,13 @@ impl Commands {
                 ));
                 continue;
             }
-            match KeyBinding::load(key, c.action.boxed_clone(), None, false, None, cx) {
+            // The editor binds some of these keys itself; only a binding in its context wins.
+            let context = EDITOR_ONLY
+                .contains(&c.id)
+                .then(|| KeyBindingContextPredicate::parse("Input && mode == editor").ok())
+                .flatten()
+                .map(Rc::new);
+            match KeyBinding::load(key, c.action.boxed_clone(), context, false, None, cx) {
                 Ok(binding) => {
                     cx.bind_keys([binding]);
                     taken.insert(key.to_owned(), c.id);

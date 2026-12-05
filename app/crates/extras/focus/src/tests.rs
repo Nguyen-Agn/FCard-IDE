@@ -312,8 +312,12 @@ fn caret_jump_to_another_method_retargets_but_not_after_the_brace(cx: &mut TestA
     f.goto(cx, 14, 0);
     assert_eq!(f.visible(cx), Some(13..=17));
     assert_eq!(f.name(cx).as_deref(), Some("withdraw"));
-    // the class body between members: show the whole file
+    // one line past the end (Enter, arrow down): grow and keep the focus
     f.goto(cx, 18, 0);
+    assert_eq!(f.visible(cx), Some(13..=18));
+    assert_eq!(f.name(cx).as_deref(), Some("withdraw"));
+    // the class body further away: show the whole file
+    f.goto(cx, 3, 0);
     assert_eq!(f.visible(cx), None);
 }
 
@@ -444,4 +448,77 @@ fn p6_focus_switch_on_5000_lines(cx: &mut TestAppContext) {
     }
     assert_eq!(f.visible(cx), Some(3501..=3505));
     assert!(took < Duration::from_millis(50), "P6: {took:?}");
+}
+
+#[gpui_kit::test]
+fn file_wide_keys_stay_inside_the_focus(cx: &mut TestAppContext) {
+    let f = start(cx, SRC, false, None);
+    f.open_symbol(cx, &DEPOSIT);
+    for key in ["ctrl-end", "ctrl-home", "pagedown", "pageup", "ctrl-a"] {
+        f.press(cx, key);
+        assert_eq!(f.visible(cx), Some(8..=11), "{key}");
+    }
+    let selected = f.editor(cx).read_with(cx, |s, _| s.selected_value());
+    assert!(
+        selected.starts_with("    public void deposit"),
+        "{selected}"
+    );
+    assert!(selected.ends_with('}'), "{selected}");
+}
+
+#[gpui_kit::test]
+fn copy_line_keys_duplicate_inside_the_focus(cx: &mut TestAppContext) {
+    let f = start(cx, SRC, false, None);
+    f.open_symbol(cx, &DEPOSIT);
+    f.goto(cx, 10, 0);
+    f.press(cx, "shift-alt-down");
+    f.press(cx, "shift-alt-up");
+    let text = f.editor(cx).read_with(cx, |s, _| s.text().to_string());
+    assert_eq!(text.matches("balance += amount;").count(), 3);
+    assert_eq!(f.visible(cx), Some(8..=13));
+}
+
+#[gpui_kit::test]
+fn focusing_a_method_far_down_does_not_leave_the_view_scrolled(cx: &mut TestAppContext) {
+    use std::fmt::Write as _;
+    let mut src = String::from("public class Long {\n");
+    for i in 0..200 {
+        writeln!(src, "    void m{i}() {{\n    }}\n").expect("write");
+    }
+    src.push_str("}\n");
+    let f = start(cx, src.leak(), false, None);
+    f.frame(cx);
+    let scroll = |cx: &mut TestAppContext| {
+        f.frame(cx);
+        f.editor(cx).read_with(cx, |s, _| s.scroll_y_f64())
+    };
+    f.open_symbol(cx, &["Long", "m199()"]);
+    assert!(scroll(cx).abs() < 1., "after focus: {}", scroll(cx));
+    // scrolling down cannot leave the member for the blank rows of the folded file
+    f.editor(cx)
+        .update(cx, |s, cx| s.set_scroll_y_f64(-100_000., cx));
+    settle(cx);
+    f.frame(cx);
+    cx.update_window(f.window, |_, window, cx| window.simulate_next_frame(cx))
+        .expect("window");
+    assert!(scroll(cx).abs() < 1., "after wheel: {}", scroll(cx));
+}
+
+#[gpui_kit::test]
+fn line_keys_edit_the_focused_method(cx: &mut TestAppContext) {
+    let f = start(cx, SRC, false, None);
+    f.open_symbol(cx, &DEPOSIT);
+    f.goto(cx, 10, 0);
+    let text = |cx: &mut TestAppContext| f.editor(cx).read_with(cx, |s, _| s.text().to_string());
+    f.press(cx, "ctrl-/");
+    assert!(text(cx).contains("// balance += amount;"));
+    f.press(cx, "ctrl-/");
+    assert_eq!(text(cx), SRC);
+    f.press(cx, "alt-up");
+    f.press(cx, "alt-down");
+    assert_eq!(text(cx), SRC);
+    f.press(cx, "ctrl-enter");
+    f.press(cx, "ctrl-shift-k");
+    assert_eq!(text(cx), SRC);
+    assert_eq!(f.visible(cx), Some(8..=11));
 }

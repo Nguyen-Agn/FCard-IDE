@@ -11,6 +11,10 @@ use std::path::PathBuf;
 pub struct EditorSettings {
     pub autosave: bool,
     pub font_size: f32,
+    /// Fades and slides of buttons, panels and the graph.
+    pub animations: bool,
+    /// Spaces per indent level.
+    pub tab_size: usize,
     /// "system" (follow the OS: `FCard` light or dark) or a key of [`THEMES`].
     pub theme: String,
 }
@@ -20,12 +24,14 @@ impl Default for EditorSettings {
         Self {
             autosave: true,
             font_size: 13.0,
+            tab_size: 4,
+            animations: true,
             theme: "system".into(),
         }
     }
 }
 
-const EDITOR_KEYS: [&str; 3] = ["autosave", "font_size", "theme"];
+const EDITOR_KEYS: [&str; 5] = ["animations", "autosave", "font_size", "tab_size", "theme"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -61,6 +67,8 @@ fn hint(key: &str) -> Option<&'static str> {
         "editor" => "Editor",
         "editor.autosave" => "Save when you leave a tab or the window loses focus.",
         "editor.font_size" => "Editor text size, in points.",
+        "editor.animations" => "Fades and slides of buttons, panels and the graph.",
+        "editor.tab_size" => "Spaces per indent level (1 to 16).",
         "editor.theme" => {
             "\"system\" (follows the OS), \"light\", \"dark\", \"ayu-light\", \"ayu-mirage\", \"ayu-dark\"."
         }

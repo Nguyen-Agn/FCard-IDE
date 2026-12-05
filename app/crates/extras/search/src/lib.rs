@@ -7,7 +7,17 @@ use gpui_kit::{App, AppContext as _, KeyBinding, actions};
 
 use view::{Handle, SearchView};
 
-actions!(fcard_search, [OpenSearch, OpenCommands, CloseSearch]);
+actions!(
+    fcard_search,
+    [
+        OpenSearch,
+        OpenCommands,
+        CloseSearch,
+        FindInFiles,
+        GoToSymbol,
+        GoToLine
+    ]
+);
 
 pub struct Search;
 
@@ -55,6 +65,34 @@ impl Extra for Search {
             hub: Some((3, 1)),
             enabled: always,
         });
+        for (id, action, title, key) in [
+            (
+                "find-in-files",
+                Box::new(FindInFiles) as Box<dyn gpui_kit::Action>,
+                "Find in Files",
+                "ctrl-shift-f",
+            ),
+            (
+                "go-to-symbol",
+                Box::new(GoToSymbol),
+                "Go to Symbol",
+                "ctrl-t",
+            ),
+            ("go-to-line", Box::new(GoToLine), "Go to Line", "ctrl-g"),
+        ] {
+            host.command(Command {
+                id,
+                action,
+                title,
+                icon: "icons/file-search.svg",
+                default_key: Some(key),
+                hub: None,
+                enabled: always,
+            });
+        }
+        cx.on_action(|_: &FindInFiles, cx| show("/", cx));
+        cx.on_action(|_: &GoToSymbol, cx| show("@", cx));
+        cx.on_action(|_: &GoToLine, cx| show(":", cx));
         cx.bind_keys([KeyBinding::new("escape", CloseSearch, Some("Search"))]);
         cx.on_action(|_: &OpenSearch, cx| show("", cx));
         cx.on_action(|_: &OpenCommands, cx| show(">", cx));

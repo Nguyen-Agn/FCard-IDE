@@ -5,8 +5,9 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, prelude::FluentBuilder as _,
+    Animation, AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    MouseButton, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    prelude::FluentBuilder as _,
 };
 
 const FADE: Duration = Duration::from_millis(160);
@@ -21,6 +22,12 @@ struct Fade {
     from: f32,
     to: f32,
     since: Option<Instant>,
+}
+
+/// One-shot entrance (ease-out), for content that just appeared.
+#[must_use]
+pub fn appear() -> Animation {
+    Animation::new(FADE).with_easing(|t| level(0., 1., t))
 }
 
 /// Where a highlight should be.

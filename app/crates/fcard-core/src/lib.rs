@@ -7,6 +7,7 @@ mod editor;
 mod extensions;
 mod folding;
 mod hub;
+mod keys;
 pub mod lsp_pos;
 mod motion;
 mod nav;
@@ -30,7 +31,7 @@ pub use contracts::{
 pub use documents::{Document, VirtualDoc};
 pub use editor::{Banner, BannerAction};
 pub use hub::render_hub;
-pub use motion::{Highlight, fade};
+pub use motion::{Highlight, appear, fade};
 pub use notify::{Choice, Level, ask, notify};
 pub use theme::{GraphPalette, graph_palette};
 pub use workspace::{Boot, ROW_REM, Workspace, open_workspace};

@@ -7,7 +7,10 @@ use fcard_logic::{
     config::{default_settings_json, next_theme, parse_settings, theme_for, with_theme},
     text::TextFormat,
 };
-use gpui_kit::{AppContext as _, Context, Window, component::ThemeMode};
+use gpui_kit::{
+    AppContext as _, Context, Window,
+    component::{ThemeMode, input::TabSize},
+};
 
 use crate::{
     contracts::WorkspaceEvent,
@@ -18,6 +21,13 @@ use crate::{
 impl Workspace {
     pub fn settings_path(&self) -> PathBuf {
         self.config_dir.join("settings.json")
+    }
+
+    pub(crate) fn tab_size(&self) -> TabSize {
+        TabSize {
+            tab_size: self.settings.editor.tab_size.clamp(1, 16),
+            hard_tabs: false,
+        }
     }
 
     /// Ctrl+, : write every default (editor, keys, extras' sections) when the file is missing or
@@ -138,6 +148,10 @@ impl Workspace {
                 let settings = Arc::new(settings);
                 self.settings = settings.clone();
                 self.apply_mode(window, cx);
+                let tab = self.tab_size();
+                for doc in &self.docs {
+                    doc.state.update(cx, |s, cx| s.set_tab_size(tab, cx));
+                }
                 self.emit(WorkspaceEvent::SettingsChanged(settings), window, cx);
                 cx.notify();
             }

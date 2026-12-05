@@ -22,6 +22,30 @@ pub fn member_span(text: &str, sym: &Symbol) -> RangeInclusive<u32> {
     start..=last
 }
 
+/// Bytes to remove to delete a member: its whole lines (with javadoc and annotations) and one
+/// following blank line. Only the symbol itself when it shares a line with other code.
+pub fn delete_span(text: &str, sym: &Symbol) -> Option<std::ops::Range<usize>> {
+    let before = text.get(..sym.range.start)?;
+    let after = text.get(sym.range.end..)?;
+    let head = before.rfind('\n').map_or(0, |i| i + 1);
+    let rest = after.find('\n').map_or(after.len(), |i| i + 1);
+    if !before.get(head..)?.trim().is_empty() || !after.get(..rest)?.trim().is_empty() {
+        return Some(sym.range.clone());
+    }
+    let above = member_span(text, sym).start().to_owned();
+    let start: usize = text
+        .split_inclusive('\n')
+        .take(above as usize)
+        .map(str::len)
+        .sum();
+    let mut end = sym.range.end + rest;
+    let next = text.get(end..)?.split_inclusive('\n').next();
+    if let Some(blank) = next.filter(|l| l.ends_with('\n') && l.trim().is_empty()) {
+        end += blank.len();
+    }
+    Some(start..end)
+}
+
 /// A new method to insert before the closing `}` of a type.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Stub {
@@ -173,6 +197,20 @@ mod tests {
             removed,
             inserted,
         }
+    }
+
+    #[test]
+    fn delete_span_takes_doc_and_blank_line() {
+        let src = "class A {\n  /** d */\n  void foo() {\n  }\n\n  int x;\n}\n";
+        let o = java::outline(src, 1);
+        let m = o.find(&["A".into(), "foo()".into()]).unwrap();
+        let mut out = src.to_owned();
+        out.replace_range(delete_span(src, m).unwrap(), "");
+        assert_eq!(out, "class A {\n  int x;\n}\n");
+        let one = "class A { void f() {} }\n";
+        let o = java::outline(one, 1);
+        let m = o.find(&["A".into(), "f()".into()]).unwrap();
+        assert_eq!(delete_span(one, m), Some(m.range.clone()));
     }
 
     #[test]

@@ -4,8 +4,8 @@ use std::{ops::RangeInclusive, path::Path, rc::Rc, sync::Arc, time::Duration};
 
 use fcard_logic::focus::{LineEdit, folds_for, map_lines};
 use gpui_kit::{
-    App, Context, Entity, Window,
-    component::input::{EditorState, FoldRange, RopeExt as _, Spacer, SpacerProvider},
+    App, Context, Entity, Pixels, Window,
+    component::input::{BufferPoint, EditorState, FoldRange, RopeExt as _, Spacer, SpacerProvider},
 };
 
 use crate::workspace::Workspace;
@@ -66,6 +66,41 @@ fn apply(state: &Entity<EditorState>, range: Option<&Range>, force: bool, cx: &m
     });
 }
 
+fn px64(p: Pixels) -> f64 {
+    f64::from(f32::from(p))
+}
+
+/// The pending scroll was computed on the unfolded layout: show the caret on the folded one.
+fn reveal_caret(editor: &Entity<EditorState>, cx: &mut App) {
+    editor.update(cx, |s, cx| {
+        let Some(line_height) = s.line_height() else {
+            return;
+        };
+        let at = s.cursor_position();
+        let point = BufferPoint::new(at.line as usize, 0);
+        let row = s.display_map().buffer_pos_to_display_pos(point).row;
+        let row = f64::from(u32::try_from(row).unwrap_or(u32::MAX));
+        let half = px64(s.input_bounds().size.height) / 2.;
+        s.set_scroll_y_f64(-(row * px64(line_height) - half).max(0.), cx);
+    });
+}
+
+/// The editor's scroll height counts folded lines too, so it can scroll into blank space below
+/// the focused member: stop where the shown rows end (plus the usual half viewport).
+pub(crate) fn clamp_scroll(editor: &Entity<EditorState>, cx: &mut App) {
+    editor.update(cx, |s, cx| {
+        let Some(line_height) = s.line_height() else {
+            return;
+        };
+        let rows = u32::try_from(s.display_map().display_row_count()).unwrap_or(u32::MAX);
+        let view = px64(s.input_bounds().size.height);
+        let lowest = -(f64::from(rows) * px64(line_height) - view / 2.).max(0.);
+        if s.scroll_y_f64() < lowest - 0.5 {
+            s.set_scroll_y_f64(lowest, cx);
+        }
+    });
+}
+
 impl Workspace {
     /// The lines the focus currently shows; `None` = everything.
     pub fn visible_lines(&self, path: &Path) -> Option<Range> {
@@ -83,8 +118,15 @@ impl Workspace {
         let Some(doc) = self.docs.iter_mut().find(|d| d.path == path) else {
             return;
         };
+        let moved = range
+            .as_ref()
+            .is_some_and(|r| doc.visible.as_ref().map(RangeInclusive::start) != Some(r.start()));
+        let editor = doc.state.clone();
         doc.visible = range;
         self.refold(path, window, cx);
+        if moved {
+            reveal_caret(&editor, cx);
+        }
     }
 
     /// Edits before/inside the range move it; the editor may have dropped folds touching the edit.

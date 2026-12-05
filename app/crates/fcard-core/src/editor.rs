@@ -3,8 +3,8 @@
 use std::{path::Path, rc::Rc};
 
 use gpui_kit::{
-    App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    AnimationExt as _, App, ClickEvent, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     component::{
         ActiveTheme as _, Icon, IconName, Sizable as _, Size,
         button::{Button, ButtonVariants as _},
@@ -17,6 +17,7 @@ use gpui_kit::{
     px, rems,
 };
 
+use crate::motion::{Highlight, appear, fade};
 use crate::{
     documents::{Disk, Document},
     hub,
@@ -97,11 +98,13 @@ impl Workspace {
                 .children(Self::render_banner(doc, cx))
                 .children(Self::render_extra_banner(doc, cx))
                 .child(
-                    Editor::new(&doc.state)
-                        .readonly(doc.virtual_doc)
-                        .bordered(false)
-                        .rounded_none()
-                        .size_full(),
+                    Self::editor_keys(doc, cx).child(
+                        Editor::new(&doc.state)
+                            .readonly(doc.virtual_doc)
+                            .bordered(false)
+                            .rounded_none()
+                            .size_full(),
+                    ),
                 )
                 .into_any_element(),
             Some(_) => div()
@@ -247,7 +250,11 @@ impl Workspace {
 
     /// The left column: a `Tree | Graph` switch bar (when there is more than one view) over the
     /// view shown.
-    pub(crate) fn render_left(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    pub(crate) fn render_left(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let (_, _, view) = self.left.get(self.left_shown).or(self.left.first())?;
         let theme = cx.theme();
         let (border, active_bg, primary) = (theme.border, theme.list_active, theme.primary);
@@ -266,11 +273,26 @@ impl Workspace {
                     .size_full()
                     .icon(Icon::default().path(icon))
                     .tooltip(title)
-                    .when(ix == self.left_shown, |b| {
-                        b.bg(active_bg).text_color(primary)
-                    })
+                    .when(ix == self.left_shown, |b| b.text_color(primary))
                     .on_click(switch);
-                div().size(px(hub::CELL)).flex_none().child(button)
+                // The cell behind fades hover, press and selection, like the hub's.
+                let cell = div()
+                    .id(("left-cell", ix))
+                    .size(px(hub::CELL))
+                    .flex_none()
+                    .rounded_md()
+                    .child(button);
+                (ix, cell, ix == self.left_shown)
+            })
+            .collect();
+        let buttons: Vec<_> = buttons
+            .into_iter()
+            .map(|(ix, cell, selected)| {
+                let look = Highlight {
+                    color: active_bg,
+                    selected,
+                };
+                fade(("left-fade", ix), cell, look, window, cx)
             })
             .collect();
         let bar = (buttons.len() > 1).then(|| {
@@ -341,7 +363,8 @@ impl Workspace {
                 .items_center()
                 .bg(cx.theme().secondary)
                 .child(info)
-                .children(actions),
+                .children(actions)
+                .with_animation("extra-banner-in", appear(), Styled::opacity),
         )
     }
 

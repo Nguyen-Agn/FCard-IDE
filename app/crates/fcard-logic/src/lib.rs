@@ -1,6 +1,7 @@
 //! Pure logic: no GPUI, no I/O.
 
 pub mod config;
+pub mod edit;
 pub mod focus;
 pub mod force;
 pub mod fuzzy;

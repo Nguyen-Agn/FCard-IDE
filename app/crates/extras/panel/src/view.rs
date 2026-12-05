@@ -2,14 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use fcard_core::{Highlight, Location, ROW_REM, Workspace, WorkspaceEvent, fade};
+use fcard_core::{Highlight, Location, ROW_REM, Workspace, WorkspaceEvent, appear, fade};
 use fcard_io::fs;
-use fcard_logic::focus::method_stub;
+use fcard_logic::focus::{delete_span, method_stub};
 use fcard_logic::markdown::{self, Heading};
 use fcard_logic::outline::{Member, Symbol, SymbolKind, SymbolPath, TypeView, uses_identifier};
 use gpui_kit::{
-    App, Context, Entity, Global, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    AnimationExt as _, App, Context, Entity, Global, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     component::{
         ActiveTheme as _, Icon, h_flex,
         menu::{ContextMenuExt as _, PopupMenuItem},
@@ -265,23 +265,35 @@ fn is_fn(m: &Member) -> bool {
     matches!(m.kind, SymbolKind::Method | SymbolKind::Constructor)
 }
 
-/// Right click: quick actions that keep the function focus.
+/// Right click: quick actions that keep the function focus. `doomed` is the focused function.
 fn quick_menu(
     body: gpui_kit::Stateful<gpui_kit::Div>,
     path: Option<&Path>,
+    doomed: Option<(String, SymbolPath)>,
     me: Entity<PanelView>,
 ) -> gpui_kit::AnyElement {
     // The stub is Java syntax.
-    if path.and_then(Path::extension).is_none_or(|e| e != "java") {
+    let java = path.and_then(Path::extension).is_some_and(|e| e == "java");
+    if !java && doomed.is_none() {
         return body.into_any_element();
     }
-    body.context_menu(move |menu, _, _| {
-        let me = me.clone();
-        menu.item(
-            PopupMenuItem::new("New Method").on_click(move |_, window, cx| {
-                me.update(cx, |v, cx| v.new_method(window, cx));
-            }),
-        )
+    body.context_menu(move |mut menu, _, _| {
+        if java {
+            let me = me.clone();
+            menu = menu.item(
+                PopupMenuItem::new("New Method").on_click(move |_, window, cx| {
+                    me.update(cx, |v, cx| v.new_method(window, cx));
+                }),
+            );
+        }
+        if let Some((name, sym)) = doomed.clone() {
+            let me = me.clone();
+            let item = PopupMenuItem::new(format!("Delete {name}"));
+            menu = menu.item(item.on_click(move |_, window, cx| {
+                me.update(cx, |v, cx| v.delete_function(&sym, window, cx));
+            }));
+        }
+        menu
     })
     .into_any_element()
 }
@@ -365,6 +377,11 @@ fn member_row(m: &Member, focused: bool, used: bool, ink: Ink) -> gpui_kit::Div 
         )
 }
 
+/// Slide and fade the panel's content in (nothing moves when animations are off).
+fn slide_in(key: SharedString, content: gpui_kit::Div) -> impl IntoElement {
+    content.with_animation(key, appear(), |el, t| el.opacity(t).ml(px(12. * (1. - t))))
+}
+
 /// `icon name`: a USES row.
 fn link_row(icon: &'static str, name: &str, color: Hsla) -> gpui_kit::Div {
     h_flex()
@@ -432,7 +449,10 @@ impl Render for PanelView {
         let (n_fields, n_methods) = (tv.fields.len(), tv.methods.len());
         let name = tv.name.clone();
         let me = cx.entity();
-        let body = body
+        // A new key (another type, a member added or removed) plays the entrance again.
+        let key = SharedString::from(format!("panel-{name}-{n_fields}-{n_methods}"));
+        let content = v_flex()
+            .gap_0p5()
             .child(
                 h_flex()
                     .px_1p5()
@@ -461,8 +481,13 @@ impl Render for PanelView {
                     .child(section("USES", n_links, ink.muted))
                     .children(links)
             });
-        // Right click: quick actions that keep the function focus.
-        quick_menu(body, self.path.as_deref(), me)
+        let body = body.child(slide_in(key, content));
+        let doomed = tv
+            .methods
+            .iter()
+            .find(|m| self.focused.as_ref() == Some(&m.path))
+            .map(|m| (m.name.clone(), m.path.clone()));
+        quick_menu(body, self.path.as_deref(), doomed, me)
     }
 }
 
@@ -519,6 +544,45 @@ impl PanelView {
             (1500 + i, row, false)
         });
         [fields, methods, local.chain(links).collect()]
+    }
+
+    /// Remove a function (undo with Ctrl+Z) and show its type.
+    pub(crate) fn delete_function(
+        &mut self,
+        sym: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(path), Some(tv)) = (self.path.clone(), &self.view) else {
+            return;
+        };
+        let (sym, owner) = (sym.to_vec(), tv.path.clone());
+        self.ws.update(cx, |ws, cx| {
+            let Some(text) = ws.text(&path, cx) else {
+                return;
+            };
+            // A stale outline has wrong offsets: do nothing until the parse catches up.
+            let fresh = ws
+                .outline(&path)
+                .filter(|o| ws.document(&path).is_some_and(|d| d.version == o.version));
+            let Some(span) = fresh
+                .and_then(|o| o.find(&sym))
+                .and_then(|s| delete_span(&text, s))
+            else {
+                return;
+            };
+            let Some(editor) = ws.document(&path).map(|d| d.editor().clone()) else {
+                return;
+            };
+            editor.update(cx, |s, cx| {
+                s.focus(window, cx);
+                s.set_selected_range(span, cx);
+                s.replace("", window, cx);
+            });
+            cx.defer_in(window, move |ws, window, cx| {
+                ws.open_symbol(path, owner, window, cx);
+            });
+        });
     }
 
     /// Add an empty method to the shown type and focus it, name selected.
