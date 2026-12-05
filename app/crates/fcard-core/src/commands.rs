@@ -15,6 +15,7 @@ actions!(
         Back,
         Forward,
         OpenSettings,
+        ShowExtensions,
         CycleTheme,
         ZoomIn,
         ZoomOut,
@@ -75,6 +76,14 @@ pub fn core_commands() -> Vec<Command> {
             "icons/settings.svg",
             Some("ctrl-,"),
             (0, 0),
+        ),
+        mk(
+            "extensions",
+            Box::new(ShowExtensions),
+            "Extensions",
+            "icons/blocks.svg",
+            None,
+            (1, 4),
         ),
         mk(
             "theme",

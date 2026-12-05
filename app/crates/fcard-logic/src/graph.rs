@@ -6,6 +6,10 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::outline::SymbolKind;
+use crate::outline::{
+    Outline,
+    code::{self, Lang},
+};
 
 /// The `graph` section of settings.json.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,14 +39,18 @@ impl Default for GraphSettings {
 
 /// `data` without the nodes that `settings` turns off (edges and degrees follow).
 pub fn apply(data: &GraphData, settings: &GraphSettings) -> GraphData {
-    let keep = |n: &GraphNode| match n.kind {
+    retain(data, |_, n| match n.kind {
         NodeKind::Field | NodeKind::Method => settings.members,
         NodeKind::Folder => settings.folders,
         _ => true,
-    };
+    })
+}
+
+/// The nodes `keep` accepts (by index and node), in order, with the edges between them.
+pub fn retain(data: &GraphData, keep: impl Fn(usize, &GraphNode) -> bool) -> GraphData {
     let mut new_idx = HashMap::new();
     let mut nodes: Nodes = Vec::new();
-    for (i, n) in data.nodes.iter().enumerate().filter(|(_, n)| keep(n)) {
+    for (i, n) in data.nodes.iter().enumerate().filter(|(i, n)| keep(*i, n)) {
         new_idx.insert(i, nodes.len());
         nodes.push((n.path.clone(), n.label.clone(), n.kind));
     }
@@ -411,7 +419,34 @@ pub fn local(data: &GraphData, center: usize, depth: usize) -> GraphData {
 /// Java types of a file with their fields and methods, from the outline (nested types and
 /// their members are left out).
 pub fn java_types(text: &str) -> Vec<TypeFacts> {
-    let outline = crate::outline::java::outline(text, 0);
+    types_of(&crate::outline::java::outline(text, 0))
+}
+
+/// Go/Rust file facts, like `java_facts` plus `java_types`. `impl` blocks and methods written
+/// outside their type get no node of their own.
+pub fn code_facts(lang: Lang, text: &str) -> (Vec<TypeFacts>, Vec<String>, Vec<String>) {
+    let outline = code::outline(lang, text, 0);
+    let mut types = types_of(&outline);
+    types.retain(|t| !t.key.starts_with("impl "));
+    let declared: Vec<String> = types.iter().map(|t| t.name.clone()).collect();
+    let mut refs: Vec<String> = outline
+        .symbols
+        .iter()
+        .filter_map(|s| code::view(lang, text, &outline, std::slice::from_ref(&s.key)))
+        .flat_map(|v| v.uses)
+        .chain(
+            code::view(lang, text, &outline, &[])
+                .into_iter()
+                .flat_map(|v| v.uses),
+        )
+        .filter(|r| !declared.contains(r))
+        .collect();
+    refs.sort();
+    refs.dedup();
+    (types, declared, refs)
+}
+
+fn types_of(outline: &Outline) -> Vec<TypeFacts> {
     let kind = |k: SymbolKind| match k {
         SymbolKind::Class => Some(NodeKind::Class),
         SymbolKind::Interface => Some(NodeKind::Interface),

@@ -70,7 +70,9 @@ impl Workspace {
     ) -> impl IntoElement {
         // Scroll the active tab into view once per change (the extra tab is child 0).
         let offset = usize::from(self.extra_tab.is_some());
-        let target = if self.extra_tab_shown {
+        let target = if self.extensions_shown() {
+            Some(offset + self.docs.len())
+        } else if self.extra_tab_shown {
             Some(0)
         } else {
             self.active.map(|ix| ix + offset)
@@ -85,8 +87,10 @@ impl Workspace {
         let (border, muted, bar_bg) = (theme.border, theme.muted_foreground, theme.tab_bar);
         let tabs = self.render_tabs(cx);
         let extra_tab = self.render_extra_tab(cx);
+        let extensions_tab = self.render_extensions_tab(cx);
         let shown = self.extra_tab.as_ref().filter(|_| self.extra_tab_shown);
         let body = match self.active.and_then(|ix| self.docs.get(ix)) {
+            _ if self.extensions_shown() => self.render_extensions(cx).into_any_element(),
             _ if let Some((_, view)) = shown => view.clone().into_any_element(),
             Some(doc) if doc.is_ready() => v_flex()
                 .size_full()
@@ -135,7 +139,8 @@ impl Workspace {
                             .overflow_x_scroll()
                             .track_scroll(&self.tab_scroll)
                             .children(extra_tab)
-                            .children(tabs),
+                            .children(tabs)
+                            .children(extensions_tab),
                     ),
             )
             .child(div().flex_1().min_h_0().child(body))
@@ -185,7 +190,7 @@ impl Workspace {
             .enumerate()
             .map(|(ix, doc)| {
                 let path = doc.path.clone();
-                let selected = self.active == Some(ix);
+                let selected = self.active == Some(ix) && !self.extensions_shown();
                 let dir = clash_dir(&doc.path, &paths);
                 h_flex()
                     .id(("tab", ix))

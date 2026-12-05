@@ -696,6 +696,8 @@ FCard/                         (git repo, GitHub)
 - `SemanticProvider` bằng `gopls` qua LSP client chung;
 - `run_targets` là `go run .`.
 
+**Hiện có:** Go và Rust có phần cấu trúc, gợi ý mã kèm tự thêm import, báo lỗi, hover, đi tới định nghĩa (`gopls`, `rust-analyzer`). Chung một crate `fcard-extra-lang` (grammar nằm ở `fcard-logic::outline::code`) nhưng là hai extra `go`, `rust`, tắt riêng bằng `"extras.disabled"` (cần mở lại app); máy chủ không chạy được thì app **hỏi** (Install / Not now), đồng ý mới chạy `rustup component add` / `go install` trong terminal rồi khởi động lại; nút hub **Extensions** mở một tab ở giữa liệt kê ngôn ngữ (`Extra::package`) để bật tắt và cài máy chủ; chưa có quick fix, rename, format và Run. Method trong `impl`/có receiver được gom trong một tệp.
+
 Focus, panel, graph, search, run không đổi. Phần đã biết phải lo thêm: hàm sinh bởi macro/`derive` (Rust) không có mã nguồn để focus, `#[cfg]` có thể ẩn hoặc trùng hàm (theo `DESIGN.md`).
 
 ---

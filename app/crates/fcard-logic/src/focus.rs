@@ -11,7 +11,9 @@ pub fn member_span(text: &str, sym: &Symbol) -> RangeInclusive<u32> {
     let mut start = first;
     for line in lines.iter().rev() {
         let t = line.trim_start();
-        let attached = ["/*", "*", "//", "@"].iter().any(|p| t.starts_with(p));
+        let attached = ["/*", "*", "//", "@", "#["]
+            .iter()
+            .any(|p| t.starts_with(p));
         if !attached {
             break;
         }

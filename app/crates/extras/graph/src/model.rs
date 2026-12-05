@@ -11,6 +11,7 @@ use fcard_io::fs;
 use fcard_logic::{
     graph::{self, FileFacts, GraphData, GraphSettings, NodeKind},
     markdown,
+    outline::code::Lang,
 };
 use gpui_kit::{App, AppContext as _, Context, Entity, Task};
 
@@ -152,7 +153,7 @@ pub fn scan(root: &Path, exclude: &[String], text: &[String]) -> GraphData {
 
 fn facts(root: &Path, path: &Path, text: &[String]) -> Option<FileFacts> {
     let kind = match path.extension()?.to_str()? {
-        "java" => NodeKind::Class,
+        "java" | "go" | "rs" => NodeKind::Class,
         "md" => NodeKind::Markdown,
         e if text.iter().any(|t| t.eq_ignore_ascii_case(e)) => NodeKind::Text,
         _ => return None,
@@ -170,8 +171,14 @@ fn facts(root: &Path, path: &Path, text: &[String]) -> Option<FileFacts> {
     if kind == NodeKind::Markdown {
         f.links = markdown::links(&text);
     } else {
-        (f.kind, f.declared, f.refs) = graph::java_facts(&text);
-        f.types = graph::java_types(&text);
+        let ext = path.extension().and_then(|e| e.to_str());
+        if let Some(lang) = ext.and_then(Lang::of_extension) {
+            (f.types, f.declared, f.refs) = graph::code_facts(lang, &text);
+            f.kind = NodeKind::Other;
+        } else {
+            (f.kind, f.declared, f.refs) = graph::java_facts(&text);
+            f.types = graph::java_types(&text);
+        }
         // The types carry the class colors; the file is a plain node above them.
         if !f.types.is_empty() {
             f.kind = NodeKind::Other;

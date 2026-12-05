@@ -1,7 +1,7 @@
 //! Extra `java`: structure (tree-sitter) and semantics (jdtls) for `*.java` (design 7.2).
 
 mod actions;
-mod convert;
+use fcard_core::lsp_pos as convert;
 mod editor;
 mod edits;
 mod refactor;
@@ -14,7 +14,7 @@ use std::{
     sync::Arc,
 };
 
-use fcard_core::{Extra, ExtraHost, Slot, Source, StructureProvider, TaskSpec, Workspace};
+use fcard_core::{Extra, ExtraHost, Package, Slot, Source, StructureProvider, TaskSpec, Workspace};
 use fcard_logic::outline::{
     Outline, TypeView,
     java::{outline, referenced_types},
@@ -95,6 +95,14 @@ impl Render for Status {
 impl Extra for Java {
     fn id(&self) -> &'static str {
         "java"
+    }
+
+    fn package(&self) -> Option<Package> {
+        Some(Package {
+            title: "Java",
+            server: "jdtls (installed separately)",
+            install: None,
+        })
     }
 
     fn activate(&self, host: &mut ExtraHost, cx: &mut App) -> anyhow::Result<()> {

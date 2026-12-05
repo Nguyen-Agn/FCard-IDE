@@ -6,7 +6,10 @@ use std::{
 };
 
 use anyhow::Result;
-use fcard_core::{Location, VirtualDoc, Workspace};
+use fcard_core::{
+    Location, VirtualDoc, Workspace,
+    lsp_pos::{is_blank, links},
+};
 use fcard_logic::lsp::{path_to_uri, uri_to_path};
 use gpui_kit::{
     App, AppContext as _, Task, Window,
@@ -15,8 +18,8 @@ use gpui_kit::{
     },
 };
 use lsp_types::{
-    CompletionContext, CompletionResponse, GotoDefinitionResponse, Hover, HoverContents,
-    LocationLink, MarkedString, ShowDocumentParams,
+    CompletionContext, CompletionResponse, GotoDefinitionResponse, Hover, LocationLink,
+    ShowDocumentParams,
 };
 use serde_json::{Value, json};
 
@@ -239,56 +242,9 @@ impl DefinitionProvider for Provider {
     }
 }
 
-/// Hover contents with no visible text.
-fn is_blank(contents: &HoverContents) -> bool {
-    let text = |m: &MarkedString| match m {
-        MarkedString::String(s) => s.trim().is_empty(),
-        MarkedString::LanguageString(l) => l.value.trim().is_empty(),
-    };
-    match contents {
-        HoverContents::Scalar(m) => text(m),
-        HoverContents::Array(ms) => ms.iter().all(text),
-        HoverContents::Markup(m) => m.value.trim().is_empty(),
-    }
-}
-
-/// Every answer shape as links; ranges in this file converted to editor columns.
-fn links(resp: Option<GotoDefinitionResponse>, own: &str, text: &Rope) -> Vec<LocationLink> {
-    let plain = |l: lsp_types::Location| LocationLink {
-        origin_selection_range: None,
-        target_uri: l.uri,
-        target_range: l.range,
-        target_selection_range: l.range,
-    };
-    let list: Vec<LocationLink> = match resp {
-        None => Vec::new(),
-        Some(GotoDefinitionResponse::Scalar(l)) => vec![plain(l)],
-        Some(GotoDefinitionResponse::Array(ls)) => ls.into_iter().map(plain).collect(),
-        Some(GotoDefinitionResponse::Link(ls)) => ls,
-    };
-    list.into_iter()
-        .map(|mut l| {
-            l.origin_selection_range = None;
-            if l.target_uri.as_str() == own {
-                l.target_range = convert::range_to_editor(text, l.target_range);
-                l.target_selection_range = convert::range_to_editor(text, l.target_selection_range);
-            }
-            l
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{HoverContents, MarkedString, class_title, is_blank};
-
-    #[test]
-    fn blank_hovers() {
-        let s = |t: &str| MarkedString::String(t.into());
-        assert!(is_blank(&HoverContents::Scalar(s(" \n"))));
-        assert!(is_blank(&HoverContents::Array(vec![s(""), s(" ")])));
-        assert!(!is_blank(&HoverContents::Array(vec![s(""), s("int x")])));
-    }
+    use super::class_title;
 
     #[test]
     fn titles() {

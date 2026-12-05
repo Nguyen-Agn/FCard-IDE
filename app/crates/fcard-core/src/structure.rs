@@ -51,7 +51,8 @@ impl Workspace {
     pub fn type_view_at(&self, path: &Path, byte: usize, cx: &App) -> Option<TypeView> {
         let provider = self.provider_for(path)?;
         let outline = self.outline(path)?;
-        let (sym_path, _) = outline.type_at(byte)?;
+        // Empty path: no enclosing type; a language may list the file's free functions.
+        let sym_path = outline.type_at(byte).map_or_default(|(p, _)| p);
         provider.type_view(&self.text(path, cx)?, outline, &sym_path)
     }
 

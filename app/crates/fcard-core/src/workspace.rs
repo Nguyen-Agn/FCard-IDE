@@ -114,6 +114,8 @@ pub struct Workspace {
     pub(crate) settings: Arc<Settings>,
     pub(crate) session: Session,
     pub(crate) commands: Commands,
+    /// `(extra id, language)` of every built-in extra that adds one.
+    pub(crate) packages: Vec<(&'static str, crate::contracts::Package)>,
     pub(crate) slots: HashMap<Slot, AnyView>,
     /// Left-column views (title, icon, view) and the index of the one shown.
     pub(crate) left: Vec<(&'static str, &'static str, AnyView)>,
@@ -121,6 +123,8 @@ pub struct Workspace {
     /// An extra's tab in `Center` and whether it is the one shown.
     pub(crate) extra_tab: Option<(&'static str, AnyView)>,
     pub(crate) extra_tab_shown: bool,
+    /// The Extensions tab: `None` closed, else whether it is the one shown.
+    pub(crate) extensions: Option<bool>,
     /// Extras' default settings sections (for a fresh settings.json).
     pub(crate) setting_defaults: serde_json::Map<String, serde_json::Value>,
     pub(crate) tab_scroll: ScrollHandle,
@@ -269,11 +273,17 @@ impl Workspace {
             settings,
             session: boot.session.clone(),
             commands,
+            packages: boot
+                .extras
+                .iter()
+                .filter_map(|e| e.package().map(|p| (e.id(), p)))
+                .collect(),
             slots: HashMap::new(),
             left: Vec::new(),
             left_shown: 0,
             extra_tab: None,
             extra_tab_shown: false,
+            extensions: None,
             setting_defaults: serde_json::Map::new(),
             tab_scroll: ScrollHandle::new(),
             tab_scrolled: None,
@@ -633,6 +643,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|ws, _: &commands::ResetZoom, window, cx| {
                 ws.set_zoom(1.0, window, cx);
+            }))
+            .on_action(cx.listener(|ws, _: &commands::ShowExtensions, window, cx| {
+                ws.show_extensions(window, cx);
             }))
             .on_action(cx.listener(|ws, _: &commands::OpenSettings, window, cx| {
                 ws.open_settings(window, cx);

@@ -183,6 +183,10 @@ pub struct GraphView {
     /// Dots whose label matches the search, best first.
     pub(crate) matches: Vec<usize>,
     legend: bool,
+    /// Kinds switched off in the legend.
+    pub(crate) hidden: Vec<NodeKind>,
+    /// File extensions of the languages switched off.
+    pub(crate) hidden_langs: Vec<&'static str>,
     /// Node paths of the files whose open document has errors.
     errors: HashSet<String>,
     /// One observer per open document: diagnostics arrive on its editor.
@@ -232,6 +236,8 @@ impl GraphView {
             search: None,
             matches: Vec::new(),
             legend: false,
+            hidden: Vec::new(),
+            hidden_langs: Vec::new(),
             errors: HashSet::new(),
             diag: HashMap::new(),
             subs,
@@ -275,6 +281,12 @@ impl GraphView {
                 ix.map_or_else(GraphData::default, |ix| local(&model.data, ix, depth))
             }
         };
+        // The local center always stays, or there would be nothing to walk from.
+        let local = self.mode == Mode::Local;
+        let shown = graph::retain(&shown, |i, n| {
+            let off_lang = extension(&n.path).is_some_and(|e| self.hidden_langs.contains(&e));
+            (local && i == 0) || !(self.hidden.contains(&n.kind) || off_lang)
+        });
         if shown != self.shown {
             let mut sim = Sim::new(shown.nodes.len(), &shown.edges);
             // Nodes still shown keep their place, so moving the center does not reshuffle.
@@ -863,13 +875,36 @@ impl GraphView {
             .collect()
     }
 
+    /// Show or hide the nodes of `kinds`.
+    pub(crate) fn toggle_kinds(&mut self, kinds: &[NodeKind], cx: &mut Context<Self>) {
+        if kinds.iter().any(|k| self.hidden.contains(k)) {
+            self.hidden.retain(|k| !kinds.contains(k));
+        } else {
+            self.hidden.extend_from_slice(kinds);
+        }
+        self.refresh(cx);
+        cx.notify();
+    }
+
+    /// Show or hide the files (and their types and members) with extension `ext`.
+    pub(crate) fn toggle_lang(&mut self, ext: &'static str, cx: &mut Context<Self>) {
+        if self.hidden_langs.contains(&ext) {
+            self.hidden_langs.retain(|e| *e != ext);
+        } else {
+            self.hidden_langs.push(ext);
+        }
+        self.refresh(cx);
+        cx.notify();
+    }
+
     /// The empty-state text, or the toolbar (search, fit, legend, global) and the legend.
     fn overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if self.shown.nodes.is_empty() {
+        // With a filter on, keep the toolbar so it can be switched back.
+        if self.shown.nodes.is_empty() && self.hidden.is_empty() && self.hidden_langs.is_empty() {
             let text = match (self.model.read(cx).scanning(), self.mode) {
                 (true, _) => "Scanning\u{2026}",
                 (false, Mode::Local) => "Open a file to see its links",
-                (false, Mode::Global) => "No Java or note files",
+                (false, Mode::Global) => "No code or note files",
             };
             let empty = div()
                 .absolute()
@@ -910,12 +945,12 @@ impl GraphView {
                     .on_click(cx.listener(|v, _, _, cx| v.fit(cx))),
             )
             .child(
-                button("graph-legend", "icons/info.svg", "Legend").on_click(cx.listener(
-                    |v, _, _, cx| {
+                button("graph-legend", "icons/list-filter.svg", "Filter and legend").on_click(
+                    cx.listener(|v, _, _, cx| {
                         v.legend = !v.legend;
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             )
             .when(self.mode == Mode::Local, |d| {
                 d.child(
@@ -926,33 +961,80 @@ impl GraphView {
             });
         let mut out = vec![bar.into_any_element()];
         if self.legend {
-            out.push(legend(cx));
+            out.push(legend((&self.hidden, &self.hidden_langs), cx));
         }
         out
     }
 }
 
+/// Extension of the file a node belongs to (`dir/a.go#T/m()` -> `go`).
+fn extension(node_path: &str) -> Option<&str> {
+    let file = node_path.split('#').next()?;
+    Some(file.rsplit_once('.')?.1)
+}
+
+/// One clickable legend row per language.
+fn language_rows(hidden: &[&str], cx: &mut Context<GraphView>) -> Vec<AnyElement> {
+    [("java", "Java"), ("go", "Go"), ("rs", "Rust")]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (ext, label))| {
+            h_flex()
+                .id(("lang", i))
+                .gap_2()
+                .items_center()
+                .cursor_pointer()
+                .when(hidden.contains(&ext), |d| d.opacity(0.35))
+                .child(Icon::default().path("icons/file-code.svg").xsmall())
+                .child(SharedString::from(label))
+                .on_click(cx.listener(move |v, _, _, cx| v.toggle_lang(ext, cx)))
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// One clickable legend row per group of kinds; a hidden group is faded.
+fn filter_rows(hidden: &[NodeKind], cx: &mut Context<GraphView>) -> Vec<AnyElement> {
+    use NodeKind as K;
+    let pal = graph_palette(cx);
+    let groups: [(&'static [NodeKind], Hsla, &str); 7] = [
+        (&[K::Class], pal.class, "Class"),
+        (&[K::Interface], pal.interface, "Interface"),
+        (&[K::Enum, K::Record], pal.enum_, "Enum, record"),
+        (&[K::Markdown, K::Text], pal.note, "Note"),
+        (&[K::Method], pal.member, "Method"),
+        (&[K::Field], pal.member, "Field"),
+        (&[K::Folder, K::Other], pal.dir, "Folder, file"),
+    ];
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, (kinds, color, label))| {
+            let off = kinds.iter().any(|k| hidden.contains(k));
+            let icon = kinds.first().map_or("", |&k| kind_icon(k));
+            h_flex()
+                .id(("kind", i))
+                .gap_2()
+                .items_center()
+                .cursor_pointer()
+                .when(off, |d| d.opacity(0.35))
+                .child(Icon::default().path(icon).xsmall().text_color(color))
+                .child(SharedString::from(label))
+                .on_click(cx.listener(move |v, _, _, cx| v.toggle_kinds(kinds, cx)))
+                .into_any_element()
+        })
+        .collect()
+}
+
 /// What the colors, rings and lines mean.
-fn legend(cx: &App) -> AnyElement {
+fn legend((hidden, langs): (&[NodeKind], &[&str]), cx: &mut Context<GraphView>) -> AnyElement {
+    let languages = language_rows(langs, cx);
+    let filters = filter_rows(hidden, cx);
     let pal = graph_palette(cx);
     let theme = cx.theme();
     let swatch = || div().flex_none().size(px(8.)).rounded_full();
-    let icon = |kind, c: Hsla| {
-        Icon::default()
-            .path(kind_icon(kind))
-            .xsmall()
-            .text_color(c)
-            .into_any_element()
-    };
     let line = |c: Hsla| div().flex_none().w(px(12.)).h(px(2.)).bg(c);
-    let rows: [(AnyElement, &str); 12] = [
-        (icon(NodeKind::Class, pal.class), "Class"),
-        (icon(NodeKind::Interface, pal.interface), "Interface"),
-        (icon(NodeKind::Enum, pal.enum_), "Enum, record"),
-        (icon(NodeKind::Markdown, pal.note), "Note"),
-        (icon(NodeKind::Method, pal.member), "Method"),
-        (icon(NodeKind::Field, pal.member), "Field"),
-        (icon(NodeKind::Folder, pal.dir), "Folder, file"),
+    let rows: [(AnyElement, &str); 5] = [
         (swatch().bg(theme.danger).into_any_element(), "Has errors"),
         (line(pal.edge.opacity(0.45)).into_any_element(), "Contains"),
         (line(pal.edge).into_any_element(), "Uses, links"),
@@ -967,7 +1049,8 @@ fn legend(cx: &App) -> AnyElement {
     ];
     v_flex()
         .absolute()
-        .bottom_1()
+        // Under the toolbar.
+        .top(px(32.))
         .left_1()
         .p_1()
         .gap_1()
@@ -977,6 +1060,9 @@ fn legend(cx: &App) -> AnyElement {
         .border_color(theme.border)
         .rounded_md()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .children(languages)
+        .child(div().h(px(1.)).bg(theme.border))
+        .children(filters)
         .children(rows.into_iter().map(|(sw, label)| {
             h_flex()
                 .gap_2()

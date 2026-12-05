@@ -208,6 +208,20 @@ pub trait Extra {
     fn id(&self) -> &'static str;
     /// Register only; no I/O here.
     fn activate(&self, host: &mut ExtraHost, cx: &mut App) -> anyhow::Result<()>;
+    /// A language this extra adds, listed under Extensions (also while it is turned off).
+    fn package(&self) -> Option<Package> {
+        None
+    }
+}
+
+/// One row of the Extensions tab.
+#[derive(Clone, Copy, Debug)]
+pub struct Package {
+    pub title: &'static str,
+    /// The language server it needs.
+    pub server: &'static str,
+    /// Program and arguments that install the server; `None` = by hand.
+    pub install: Option<(&'static str, &'static [&'static str])>,
 }
 
 /// What one extra may do while it activates.

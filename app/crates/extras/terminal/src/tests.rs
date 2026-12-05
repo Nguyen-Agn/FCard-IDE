@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use fcard_core::{Boot, TaskId, TaskSpec, TaskState, open_workspace, task_host};
+use fcard_core::{Boot, TaskId, TaskSpec, TaskState, WorkspaceEvent, open_workspace, task_host};
 use fcard_logic::config::{Session, Settings};
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, test::TestWindowExt as _};
 
@@ -81,4 +81,34 @@ fn tasks_report_state_and_reuse_replaces_the_tab(cx: &mut TestAppContext) {
         host.stop(second, cx);
     });
     wait(cx, |cx| matches!(state(cx, second), TaskState::Exited(_)));
+}
+
+#[gpui_kit::test]
+fn another_project_gets_its_own_shell(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tmp");
+    let boot = Boot {
+        settings: Settings::default(),
+        session: Session::default(),
+        notices: Vec::new(),
+        extras: vec![Box::new(Terminal)],
+        open: None,
+        start: Instant::now(),
+        config_dir: dir.path().join("config"),
+        persist: false,
+    };
+    cx.executor().allow_parking();
+    cx.update(gpui_kit::init);
+    let (_window, _ws) = cx.update(|cx| open_workspace(cx, boot).expect("window"));
+    cx.run_until_parked();
+    let panel = cx.read(|cx| cx.global::<crate::Handle>().0.clone());
+    let open = |cx: &mut TestAppContext, root: &std::path::Path| {
+        let ev = WorkspaceEvent::ProjectOpened { root: root.into() };
+        panel.update(cx, |t, cx| t.on_workspace(&ev, cx));
+    };
+    let running = |cx: &mut TestAppContext, id| state(cx, id) == TaskState::Running;
+    open(cx, dir.path());
+    open(cx, dir.path());
+    assert!(running(cx, 1) && !running(cx, 2), "same folder: one shell");
+    open(cx, &std::env::temp_dir());
+    assert!(running(cx, 1) && running(cx, 2), "new folder: old tab kept");
 }

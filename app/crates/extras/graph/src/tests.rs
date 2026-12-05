@@ -262,3 +262,28 @@ fn search_lights_matching_dots_best_first(cx: &mut TestAppContext) {
     .expect("window");
     assert!(g.read_with(cx, |v, _| v.matches.is_empty()));
 }
+
+#[gpui_kit::test]
+fn legend_rows_filter_kinds_and_back(cx: &mut TestAppContext) {
+    use fcard_logic::graph::NodeKind;
+    let _f = start(cx);
+    let g = global(cx);
+    let all = g.read_with(cx, |v, _| labels(v));
+    let kinds = [NodeKind::Folder, NodeKind::Other];
+    g.update(cx, |v, cx| v.toggle_kinds(&kinds, cx));
+    g.read_with(cx, |v, _| {
+        assert_eq!(labels(v), ["A", "B", "b", "other", "plan"]);
+    });
+    g.update(cx, |v, cx| v.toggle_kinds(&kinds, cx));
+    g.read_with(cx, |v, _| assert_eq!(labels(v), all));
+}
+
+#[gpui_kit::test]
+fn language_filter_hides_its_files_and_their_nodes(cx: &mut TestAppContext) {
+    let _f = start(cx);
+    let g = global(cx);
+    g.update(cx, |v, cx| v.toggle_lang("java", cx));
+    g.read_with(cx, |v, _| {
+        assert_eq!(labels(v), ["/", "notes", "other", "plan"]);
+    });
+}

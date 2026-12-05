@@ -24,7 +24,7 @@ multiple-versions = "warn"
 deny = [
   { crate = "gpui-kit", wrappers = ["fcard-core", "fcard-extra-tree", "fcard-extra-java", "fcard-extra-focus",
                                     "fcard-extra-panel", "fcard-extra-graph", "fcard-extra-terminal",
-                                    "fcard-extra-run", "fcard-extra-search"] },
+                                    "fcard-extra-run", "fcard-extra-search", "fcard-extra-lang"] },
   { crate = "fcard-extra-tree", wrappers = ["fcard-app"] },
   { crate = "fcard-extra-java", wrappers = ["fcard-app"] },
   { crate = "fcard-extra-focus", wrappers = ["fcard-app"] },
@@ -33,6 +33,7 @@ deny = [
   { crate = "fcard-extra-terminal", wrappers = ["fcard-app"] },
   { crate = "fcard-extra-run", wrappers = ["fcard-app"] },
   { crate = "fcard-extra-search", wrappers = ["fcard-app"] },
+  { crate = "fcard-extra-lang", wrappers = ["fcard-app"] },
   # V3 false: gpui-kit-assets pulls a tokio-based reqwest fork; only that http stack may use tokio.
   { crate = "tokio", wrappers = ["gpui-pre-reqwest", "h2", "hyper", "hyper-rustls", "hyper-util", "tokio-rustls", "tokio-socks", "tokio-util", "tower", "wasm-bindgen-futures"] },
   { crate = "gpui-pre-reqwest", wrappers = ["gpui-kit-assets"] },

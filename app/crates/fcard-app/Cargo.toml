@@ -15,6 +15,7 @@ anyhow.workspace = true
 log.workspace = true
 fcard-extra-tree = { path = "../extras/tree" }
 fcard-extra-java = { path = "../extras/java" }
+fcard-extra-lang = { path = "../extras/lang" }
 fcard-extra-focus = { path = "../extras/focus" }
 fcard-extra-panel = { path = "../extras/panel" }
 fcard-extra-graph = { path = "../extras/graph" }

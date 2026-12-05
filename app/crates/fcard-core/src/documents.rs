@@ -359,6 +359,7 @@ impl Workspace {
         if self.active.is_some_and(|old| old != ix) {
             self.autosave_active(window, cx);
         }
+        self.hide_extensions();
         let Some(doc) = self.docs.get_mut(ix) else {
             return;
         };
@@ -747,6 +748,7 @@ impl Workspace {
         }
         self.extra_tab_shown = show;
         if show {
+            self.hide_extensions();
             self.autosave_active(window, cx);
         } else if let Some(doc) = self.active_document() {
             doc.state.update(cx, |s, cx| s.focus(window, cx));
@@ -759,7 +761,9 @@ impl Workspace {
     }
 
     pub fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.extra_tab_shown {
+        if self.extensions_shown() {
+            self.close_extensions(window, cx);
+        } else if self.extra_tab_shown {
             self.show_extra_tab(false, window, cx);
         } else if let Some(path) = self.active_document().map(|d| d.path.clone()) {
             self.close_tab(&path, window, cx);

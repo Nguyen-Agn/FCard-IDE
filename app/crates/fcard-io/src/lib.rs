@@ -11,5 +11,6 @@ pub mod project;
 pub mod pty;
 pub mod screen;
 pub mod search;
+pub mod servers;
 pub mod store;
 pub mod watch;

@@ -2,20 +2,14 @@
 //! Ranges arrive in UTF-16; they are converted against the document's current text.
 
 use std::{
-    cmp::Reverse,
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use fcard_core::Workspace;
+use fcard_core::{Workspace, lsp_pos};
 use fcard_logic::lsp::uri_to_path;
-use gpui_kit::{
-    App, Window,
-    component::input::{Rope, RopeExt as _},
-};
+use gpui_kit::{App, Window};
 use lsp_types::{DocumentChangeOperation, DocumentChanges, OneOf, TextEdit, WorkspaceEdit};
-
-use crate::convert;
 
 /// Text edits per file, `changes` and `documentChanges` merged; file operations are ignored.
 pub fn per_file(edit: &WorkspaceEdit) -> Vec<(PathBuf, Vec<TextEdit>)> {
@@ -66,41 +60,6 @@ pub fn per_file(edit: &WorkspaceEdit) -> Vec<(PathBuf, Vec<TextEdit>)> {
     out
 }
 
-/// Convert ranges to editor columns and order the edits so that applying them one after the
-/// other never shifts a later one: descending by start, later array entries first on ties
-/// (so several inserts at one spot end up in array order).
-pub fn prepare(text: &Rope, edits: &[TextEdit]) -> Vec<TextEdit> {
-    let mut v: Vec<(usize, TextEdit)> = edits
-        .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let mut e = e.clone();
-            e.range = convert::range_to_editor(text, e.range);
-            (i, e)
-        })
-        .collect();
-    v.sort_by_key(|(i, e)| Reverse((e.range.start.line, e.range.start.character, *i)));
-    v.into_iter().map(|(_, e)| e).collect()
-}
-
-/// Where the caret (byte offset) ends up after applying `sorted` (editor columns): it keeps
-/// its place in the text, so an import added at the top does not pull it out of a focus.
-fn caret_after(text: &Rope, sorted: &[TextEdit], caret: usize) -> usize {
-    let mut at = caret;
-    for e in sorted {
-        let (start, end) = (
-            text.position_to_offset(&e.range.start),
-            text.position_to_offset(&e.range.end),
-        );
-        if end <= caret {
-            at = (at + e.new_text.len()).saturating_sub(end - start);
-        } else if start < caret {
-            at = start + e.new_text.len();
-        }
-    }
-    at
-}
-
 /// Apply `edits` to `path` if its document is loaded.
 fn apply_now(path: &Path, edits: &[TextEdit], window: &mut Window, cx: &mut App) -> bool {
     let ws = Workspace::global(cx);
@@ -112,13 +71,7 @@ fn apply_now(path: &Path, edits: &[TextEdit], window: &mut Window, cx: &mut App)
     else {
         return false;
     };
-    editor.update(cx, |s, cx| {
-        let sorted = prepare(s.text(), edits);
-        let caret = caret_after(s.text(), &sorted, s.cursor());
-        s.apply_lsp_edits(&sorted, window, cx);
-        let at = s.text().offset_to_position(caret);
-        s.set_cursor_position(at, window, cx);
-    });
+    lsp_pos::apply_edits(&editor, edits, window, cx);
     true
 }
 
@@ -164,7 +117,9 @@ pub fn apply(edit: &WorkspaceEdit, window: &mut Window, cx: &mut App) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fcard_core::lsp_pos::{caret_after, prepare};
     use gpui_kit::component::input::Position;
+    use gpui_kit::component::input::Rope;
     use lsp_types::Range;
 
     fn te(l: u32, a: u32, b: u32, s: &str) -> TextEdit {

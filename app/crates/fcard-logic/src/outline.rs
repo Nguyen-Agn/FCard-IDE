@@ -2,6 +2,7 @@
 
 use std::ops::{Range, RangeInclusive};
 
+pub mod code;
 pub mod java;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

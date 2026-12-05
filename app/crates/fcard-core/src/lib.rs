@@ -4,8 +4,10 @@ mod commands;
 mod contracts;
 mod documents;
 mod editor;
+mod extensions;
 mod folding;
 mod hub;
+pub mod lsp_pos;
 mod motion;
 mod nav;
 mod notify;
@@ -21,15 +23,15 @@ pub use commands::{
     ZoomIn, ZoomOut,
 };
 pub use contracts::{
-    Command, DocumentId, Extra, ExtraHost, Location, Slot, Source, StructureProvider, SymbolHit,
-    SymbolSearch, TaskHost, TaskId, TaskSpec, TaskState, TextChange, WorkspaceEvent, section,
-    set_symbol_search, set_task_host, symbol_search, task_host,
+    Command, DocumentId, Extra, ExtraHost, Location, Package, Slot, Source, StructureProvider,
+    SymbolHit, SymbolSearch, TaskHost, TaskId, TaskSpec, TaskState, TextChange, WorkspaceEvent,
+    section, set_symbol_search, set_task_host, symbol_search, task_host,
 };
 pub use documents::{Document, VirtualDoc};
 pub use editor::{Banner, BannerAction};
 pub use hub::render_hub;
 pub use motion::{Highlight, fade};
-pub use notify::{Level, notify};
+pub use notify::{Choice, Level, ask, notify};
 pub use theme::{GraphPalette, graph_palette};
 pub use workspace::{Boot, ROW_REM, Workspace, open_workspace};
 

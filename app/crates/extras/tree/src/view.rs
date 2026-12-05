@@ -443,7 +443,12 @@ fn row(
         .pr_1()
         .gap_1()
         .text_color(fg)
-        .children(guides.iter().map(|g| guide(*g, theme.border)))
+        // The border color is too faint for the guides on dark themes.
+        .children(
+            guides
+                .iter()
+                .map(|g| guide(*g, theme.muted_foreground.opacity(0.7))),
+        )
         .child(
             div()
                 .w(px(12.))

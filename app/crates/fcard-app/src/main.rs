@@ -10,6 +10,8 @@ fn extras() -> Vec<Box<dyn Extra>> {
     vec![
         Box::new(fcard_extra_tree::Tree),
         Box::new(fcard_extra_java::Java),
+        Box::new(fcard_extra_lang::Go),
+        Box::new(fcard_extra_lang::Rust),
         Box::new(fcard_extra_focus::Focus),
         Box::new(fcard_extra_panel::Panel),
         Box::new(fcard_extra_graph::Graph),

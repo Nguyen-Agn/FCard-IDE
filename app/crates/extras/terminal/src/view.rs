@@ -39,6 +39,8 @@ pub struct Terminals {
     pub focus: FocusHandle,
     pub scrollback: usize,
     exclude: Vec<String>,
+    /// Project folder the last shell was opened for.
+    root: Option<PathBuf>,
     metrics: Rc<Cell<Option<Metrics>>>,
     scroll_px: f32,
 }
@@ -66,15 +68,20 @@ impl Terminals {
             focus: cx.focus_handle(),
             scrollback,
             exclude,
+            root: None,
             metrics: Rc::new(Cell::new(None)),
             scroll_px: 0.0,
         }
     }
 
-    /// Open a first shell with the project; follow the scrollback setting.
+    /// Open a shell in each newly opened project; follow the scrollback setting. Older tabs stay:
+    /// closing them would kill whatever runs there.
     pub fn on_workspace(&mut self, ev: &WorkspaceEvent, cx: &mut Context<Self>) {
         match ev {
-            WorkspaceEvent::ProjectOpened { .. } if self.sessions.is_empty() => {
+            WorkspaceEvent::ProjectOpened { root }
+                if self.sessions.is_empty() || self.root.as_ref() != Some(root) =>
+            {
+                self.root = Some(root.clone());
                 self.open_shell(cx).ok();
             }
             WorkspaceEvent::SettingsChanged(s) => self.scrollback = crate::scrollback(s),

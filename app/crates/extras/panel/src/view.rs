@@ -138,6 +138,7 @@ impl PanelView {
             && let Some(found) = outline
                 .find(sym)
                 .or_else(|| outline.symbols.iter().find(|s| s.kind.is_type()))
+                .or_else(|| outline.symbols.first())
         {
             view = ws.type_view_at(path, found.range.start, cx);
             let members = view.iter().flat_map(|v| v.fields.iter().chain(&v.methods));
@@ -262,6 +263,27 @@ fn open_line(
 
 fn is_fn(m: &Member) -> bool {
     matches!(m.kind, SymbolKind::Method | SymbolKind::Constructor)
+}
+
+/// Right click: quick actions that keep the function focus.
+fn quick_menu(
+    body: gpui_kit::Stateful<gpui_kit::Div>,
+    path: Option<&Path>,
+    me: Entity<PanelView>,
+) -> gpui_kit::AnyElement {
+    // The stub is Java syntax.
+    if path.and_then(Path::extension).is_none_or(|e| e != "java") {
+        return body.into_any_element();
+    }
+    body.context_menu(move |menu, _, _| {
+        let me = me.clone();
+        menu.item(
+            PopupMenuItem::new("New Method").on_click(move |_, window, cx| {
+                me.update(cx, |v, cx| v.new_method(window, cx));
+            }),
+        )
+    })
+    .into_any_element()
 }
 
 /// A member as name, muted middle (method parameters) and muted right part (type).
@@ -440,15 +462,7 @@ impl Render for PanelView {
                     .children(links)
             });
         // Right click: quick actions that keep the function focus.
-        body.context_menu(move |menu, _, _| {
-            let me = me.clone();
-            menu.item(
-                PopupMenuItem::new("New Method").on_click(move |_, window, cx| {
-                    me.update(cx, |v, cx| v.new_method(window, cx));
-                }),
-            )
-        })
-        .into_any_element()
+        quick_menu(body, self.path.as_deref(), me)
     }
 }
 
@@ -567,5 +581,8 @@ fn local_types(symbols: &[Symbol], view: &TypeView) -> Vec<(String, SymbolPath)>
     }
     let mut out = Vec::new();
     walk(symbols, &mut Vec::new(), view, &mut out);
+    // A Rust type and its `impl` blocks share a name: one row.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|(name, _)| *name != view.name && seen.insert(name.clone()));
     out
 }

@@ -285,6 +285,48 @@ pub fn next_theme(current: &str) -> &'static str {
     }
 }
 
+/// `text` with `extras.disabled` set to `ids`. Like [`with_theme`]: replaced in place when the
+/// list is there (notes stay), else the file is rewritten.
+pub fn with_disabled(text: &str, ids: &[String]) -> Result<String, ConfigError> {
+    let code = strip_comments(text);
+    let list = Value::from(ids.to_vec());
+    let want = parse_settings(text).ok().map(|(mut s, _)| {
+        s.extras_disabled = ids.to_vec();
+        s
+    });
+    let spliced = list_span(&code, "\"extras.disabled\"")
+        .and_then(|r| text.get(..r.start).zip(text.get(r.end..)))
+        .map(|(head, tail)| format!("{head}{list}{tail}"))
+        .filter(|out| want.is_some() && parse_settings(out).ok().map(|(s, _)| s) == want);
+    if let Some(out) = spliced {
+        return Ok(out);
+    }
+    let mut root: Value = if code.trim().is_empty() {
+        Value::Object(Map::new())
+    } else {
+        serde_json::from_str(&code)?
+    };
+    let Some(obj) = root.as_object_mut() else {
+        return Err(ConfigError {
+            line: 1,
+            column: 1,
+            message: "settings.json is not an object".into(),
+        });
+    };
+    obj.insert("extras.disabled".into(), list);
+    Ok(serde_json::to_string_pretty(&root).unwrap_or_else(|_| text.to_owned()) + "\n")
+}
+
+/// Byte range of the `[...]` after `key` in `code` (a flat list of plain strings).
+fn list_span(code: &str, key: &str) -> Option<std::ops::Range<usize>> {
+    let key_end = code.find(key)? + key.len();
+    let rest = code.get(key_end..)?.trim_start().strip_prefix(':')?;
+    let value = rest.trim_start();
+    let body = value.strip_prefix('[')?;
+    let start = code.len() - value.len();
+    Some(start..start + body.find(']')? + 2)
+}
+
 /// `text` (settings.json, may be empty) with `editor.theme` set; every other key is kept, in order.
 /// An existing theme value is replaced in place, so notes and layout stay; otherwise the file is
 /// rewritten (without its notes).
@@ -425,6 +467,23 @@ pub fn session_to_json(s: &Session) -> String {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn disabled_list_is_replaced_in_place() {
+        let text = "{\n  // mine\n  \"extras.disabled\": [],\n  \"keymap\": {}\n}\n";
+        let off = with_disabled(text, &["go".to_owned()]).unwrap();
+        assert_eq!(off, text.replace("[]", "[\"go\"]"));
+        assert_eq!(with_disabled(&off, &[]).unwrap(), text);
+        let new = with_disabled("", &["rust".to_owned()]).unwrap();
+        assert_eq!(parse_settings(&new).unwrap().0.extras_disabled, ["rust"]);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn with_disabled_never_panics(s in "(\\PC|\"extras.disabled\"|[\\[\\]:{} ]){0,60}") {
+            let _ = with_disabled(&s, &["go".to_owned()]);
+        }
+    }
 
     #[test]
     fn default_file_parses_back_to_the_defaults() {
