@@ -91,6 +91,9 @@ impl Workspace {
         let extensions_tab = self.render_extensions_tab(cx);
         let shown = self.extra_tab.as_ref().filter(|_| self.extra_tab_shown);
         let body = match self.active.and_then(|ix| self.docs.get(ix)) {
+            _ if self.extensions_shown() && self.page == crate::workspace::Page::Settings => {
+                self.render_settings(cx).into_any_element()
+            }
             _ if self.extensions_shown() => self.render_extensions(cx).into_any_element(),
             _ if let Some((_, view)) = shown => view.clone().into_any_element(),
             Some(doc) if doc.is_ready() => v_flex()

@@ -11,7 +11,7 @@ use crate::outline::{
     code::{self, Lang},
 };
 
-/// The `graph` section of settings.json.
+/// The `graph` section of settings.toml.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GraphSettings {

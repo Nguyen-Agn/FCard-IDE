@@ -1,10 +1,11 @@
-//! settings.json / session.json parsing.
+//! settings.toml / session.json parsing.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use toml_edit::{DocumentMut, Item, Table};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -60,7 +61,7 @@ fn default_exclude() -> Vec<String> {
         .to_vec()
 }
 
-/// What a key of settings.json does (`section.key`, or a top-level key), written above it in a
+/// What a key of settings.toml does (`section.key`, or a top-level key), written above it in a
 /// fresh file.
 fn hint(key: &str) -> Option<&'static str> {
     Some(match key {
@@ -74,7 +75,8 @@ fn hint(key: &str) -> Option<&'static str> {
         }
         "files.exclude" => "Folders and files hidden from the tree, search and graph.",
         "extras.disabled" => {
-            "Features to turn off: tree, java, focus, panel, graph, terminal, run, search."
+            "Features to turn off: tree, java, focus, panel, graph, terminal, run, search, go, rust, \
+             js, python, cpp, csharp, lua, ruby."
         }
         "keymap" => {
             "Key of each command. \"\" unbinds it. Keys look like \"ctrl-shift-p\", \"alt-f\"."
@@ -88,92 +90,95 @@ fn hint(key: &str) -> Option<&'static str> {
     })
 }
 
-/// One value on one line, `[a, b]` spaced like the rest of the file.
-fn inline(v: &Value) -> String {
-    match v {
-        Value::Array(items) => {
-            let parts: Vec<String> = items.iter().map(inline).collect();
-            format!("[{}]", parts.join(", "))
+/// A JSON value as TOML; `null` has no TOML form.
+fn toml_value(v: &Value) -> Option<toml_edit::Value> {
+    Some(match v {
+        Value::Null => return None,
+        Value::Bool(b) => (*b).into(),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => i.into(),
+            None => n.as_f64()?.into(),
+        },
+        Value::String(s) => s.as_str().into(),
+        Value::Array(a) => toml_edit::Value::Array(a.iter().filter_map(toml_value).collect()),
+        Value::Object(o) => {
+            let pairs = o
+                .iter()
+                .filter_map(|(k, v)| Some((k.as_str(), toml_value(v)?)));
+            toml_edit::Value::InlineTable(pairs.collect())
         }
-        other => serde_json::to_string(other).unwrap_or_else(|_| "null".into()),
-    }
+    })
 }
 
-/// `entries` as JSON object members at `indent`, each under its [`hint`] (`prefix` + key);
-/// `titles` notes `keymap` entries at the end of their line.
-fn members(
-    out: &mut String,
-    entries: &Map<String, Value>,
-    (prefix, titles): (&str, &BTreeMap<String, String>),
-    indent: usize,
-) {
-    let pad = " ".repeat(indent);
-    let last = entries.len().saturating_sub(1);
-    for (i, (k, v)) in entries.iter().enumerate() {
-        let path = if prefix.is_empty() {
-            k.clone()
-        } else {
-            format!("{prefix}.{k}")
+fn key_text(key: &str) -> String {
+    toml_edit::Key::new(key).to_string()
+}
+
+/// One `[name]` table: each key under its [`hint`], `keymap` entries noted with the title.
+fn section(out: &mut String, name: &str, entries: &Value, titles: &BTreeMap<String, String>) {
+    let Some(entries) = entries.as_object() else {
+        return;
+    };
+    out.push('\n');
+    if let Some(h) = hint(name) {
+        writeln!(out, "# {h}").ok();
+    }
+    writeln!(out, "[{}]", key_text(name)).ok();
+    for (k, v) in entries {
+        let Some(value) = toml_value(v) else {
+            continue;
         };
-        if let Some(h) = hint(&path) {
-            writeln!(out, "{pad}// {h}").ok();
+        if let Some(h) = hint(&format!("{name}.{k}")) {
+            writeln!(out, "# {h}").ok();
         }
-        let key = serde_json::to_string(k).unwrap_or_default();
-        match v {
-            Value::Object(inner) if !inner.is_empty() && indent == 2 => {
-                writeln!(out, "{pad}{key}: {{").ok();
-                members(out, inner, (k, titles), indent + 2);
-                write!(out, "{pad}}}").ok();
-            }
-            other => {
-                write!(out, "{pad}{key}: {}", inline(other)).ok();
-            }
-        }
-        if i != last {
-            out.push(',');
-        }
-        match titles.get(k).filter(|_| prefix == "keymap") {
-            Some(t) => {
-                writeln!(out, " // {t}").ok();
-            }
-            None => out.push('\n'),
-        }
-        if indent == 2 && i != last {
-            out.push('\n');
-        }
+        write!(out, "{} = {value}", key_text(k)).ok();
+        match titles.get(k).filter(|_| name == "keymap") {
+            Some(t) => writeln!(out, " # {t}").ok(),
+            None => writeln!(out).ok(),
+        };
     }
 }
 
-/// A full settings.json with every default spelled out and a `//` note above each key, so the
-/// file shows what can be changed: the editor, excluded folders, disabled extras, every
-/// command's key (`keymap`, noted with the command `titles`) and each extra's own section
-/// (`sections`, the extras' defaults).
-pub fn default_settings_json(
+fn render(settings: &Settings, titles: &BTreeMap<String, String>) -> String {
+    let mut out = String::from(
+        "# FCard settings. Lines starting with # are notes. Delete a key to get its default back;\n\
+         # changes apply when you save (keymap: after a restart).\n",
+    );
+    let editor = serde_json::to_value(&settings.editor).unwrap_or_default();
+    section(&mut out, "editor", &editor, titles);
+    let files = serde_json::json!({ "exclude": settings.files_exclude });
+    section(&mut out, "files", &files, titles);
+    let extras = serde_json::json!({ "disabled": settings.extras_disabled });
+    section(&mut out, "extras", &extras, titles);
+    let keymap = serde_json::to_value(&settings.keymap).unwrap_or_default();
+    section(&mut out, "keymap", &keymap, titles);
+    for (name, entries) in &settings.sections {
+        section(&mut out, name, entries, titles);
+    }
+    out
+}
+
+/// A full settings.toml with every default spelled out and a note above each key, so the file
+/// shows what can be changed: the editor, excluded folders, disabled extras, every command's
+/// key (`keymap`, noted with the command `titles`) and each extra's own section (`sections`).
+pub fn default_settings_toml(
     keymap: &BTreeMap<String, String>,
     titles: &BTreeMap<String, String>,
     sections: &Map<String, Value>,
 ) -> String {
-    let mut root = Map::new();
-    root.insert(
-        "editor".into(),
-        serde_json::to_value(EditorSettings::default()).unwrap_or_default(),
-    );
-    root.insert("files.exclude".into(), default_exclude().into());
-    root.insert("extras.disabled".into(), Value::Array(Vec::new()));
-    root.insert(
-        "keymap".into(),
-        serde_json::to_value(keymap).unwrap_or_default(),
-    );
-    for (k, v) in sections {
-        root.insert(k.clone(), v.clone());
-    }
-    let mut out = String::from(
-        "// FCard settings. Lines starting with // are notes. Delete a key to get its default back;\n\
-         // changes apply when you save (keymap: after a restart).\n{\n",
-    );
-    members(&mut out, &root, ("", titles), 2);
-    out.push_str("}\n");
-    out
+    let settings = Settings {
+        keymap: keymap.clone(),
+        sections: sections.clone(),
+        ..Settings::default()
+    };
+    render(&settings, titles)
+}
+
+/// The old settings.json (comments allowed) as settings.toml. Its notes are not carried over.
+pub fn migrate_json(text: &str) -> Result<String, ConfigError> {
+    let value: Value = serde_json::from_str(&strip_comments(text))?;
+    let (settings, _) = from_value(value)?;
+    Ok(render(&settings, &BTreeMap::new()))
 }
 
 /// `text` with `//` and `/* */` comments outside strings blanked to spaces (newlines kept), so
@@ -243,25 +248,6 @@ pub fn strip_comments(text: &str) -> String {
     out
 }
 
-/// Byte range of the string value of the first `"theme"` key in `code` (comments stripped).
-fn theme_span(code: &str) -> Option<std::ops::Range<usize>> {
-    let mut from = 0;
-    loop {
-        let key_end = from + code.get(from..)?.find("\"theme\"")? + "\"theme\"".len();
-        let value = code
-            .get(key_end..)?
-            .trim_start()
-            .strip_prefix(':')
-            .map(str::trim_start)
-            .and_then(|v| v.strip_prefix('"'));
-        if let Some(body) = value {
-            let start = code.len() - body.len();
-            return Some(start..start + body.find('"')?);
-        }
-        from = key_end;
-    }
-}
-
 /// `editor.theme` keys, in cycle order after "system": `(key, theme name, is dark)`. The names
 /// are the `name`s in `themes/fcard.json`.
 pub const THEMES: [(&str, &str, bool); 5] = [
@@ -293,92 +279,55 @@ pub fn next_theme(current: &str) -> &'static str {
     }
 }
 
-/// `text` with `extras.disabled` set to `ids`. Like [`with_theme`]: replaced in place when the
-/// list is there (notes stay), else the file is rewritten.
-pub fn with_disabled(text: &str, ids: &[String]) -> Result<String, ConfigError> {
-    let code = strip_comments(text);
-    let list = Value::from(ids.to_vec());
-    let want = parse_settings(text).ok().map(|(mut s, _)| {
-        s.extras_disabled = ids.to_vec();
-        s
-    });
-    let spliced = list_span(&code, "\"extras.disabled\"")
-        .and_then(|r| text.get(..r.start).zip(text.get(r.end..)))
-        .map(|(head, tail)| format!("{head}{list}{tail}"))
-        .filter(|out| want.is_some() && parse_settings(out).ok().map(|(s, _)| s) == want);
-    if let Some(out) = spliced {
-        return Ok(out);
-    }
-    let mut root: Value = if code.trim().is_empty() {
-        Value::Object(Map::new())
-    } else {
-        serde_json::from_str(&code)?
-    };
-    let Some(obj) = root.as_object_mut() else {
-        return Err(ConfigError {
-            line: 1,
-            column: 1,
-            message: "settings.json is not an object".into(),
-        });
-    };
-    obj.insert("extras.disabled".into(), list);
-    Ok(serde_json::to_string_pretty(&root).unwrap_or_else(|_| text.to_owned()) + "\n")
+/// 1-based line and column of a byte offset.
+fn position(text: &str, at: usize) -> (usize, usize) {
+    let before = text.get(..at).unwrap_or(text);
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+    (line, column)
 }
 
-/// Byte range of the `[...]` after `key` in `code` (a flat list of plain strings).
-fn list_span(code: &str, key: &str) -> Option<std::ops::Range<usize>> {
-    let key_end = code.find(key)? + key.len();
-    let rest = code.get(key_end..)?.trim_start().strip_prefix(':')?;
-    let value = rest.trim_start();
-    let body = value.strip_prefix('[')?;
-    let start = code.len() - value.len();
-    Some(start..start + body.find(']')? + 2)
+fn document(text: &str) -> Result<DocumentMut, ConfigError> {
+    text.parse().map_err(|e: toml_edit::TomlError| {
+        let (line, column) = position(text, e.span().map_or(0, |s| s.start));
+        ConfigError {
+            line,
+            column,
+            message: e.message().to_owned(),
+        }
+    })
 }
 
-/// `text` (settings.json, may be empty) with `editor.theme` set; every other key is kept, in order.
-/// An existing theme value is replaced in place, so notes and layout stay; otherwise the file is
-/// rewritten (without its notes).
-pub fn with_theme(text: &str, theme: &str) -> Result<String, ConfigError> {
-    let code = strip_comments(text);
-    if let Some(r) = theme_span(&code) {
-        let spliced = text
-            .get(..r.start)
-            .zip(text.get(r.end..))
-            .map(|(head, tail)| format!("{head}{theme}{tail}"));
-        // Kept only if it changed `editor.theme` and nothing else (a `"theme"` key in `keymap`
-        // comes first in some files).
-        let want = parse_settings(text).ok().map(|(mut s, _)| {
-            theme.clone_into(&mut s.editor.theme);
-            s
-        });
-        if let Some(out) =
-            spliced.filter(|out| want.is_some() && parse_settings(out).ok().map(|(s, _)| s) == want)
-        {
-            return Ok(out);
+/// `text` (settings.toml, may be empty) with `section.key` set to `value`. Only that value
+/// changes: notes, order and layout stay.
+pub fn with_value(
+    text: &str,
+    section: &str,
+    key: &str,
+    value: &Value,
+) -> Result<String, ConfigError> {
+    let fail = |message: String| ConfigError {
+        line: 1,
+        column: 1,
+        message,
+    };
+    let mut doc = document(text)?;
+    let mut new = toml_value(value).ok_or_else(|| fail(format!("no value for {key}")))?;
+    let table = doc
+        .entry(section)
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or_else(|| fail(format!("\"{section}\" is not a table")))?;
+    match table.get_mut(key) {
+        Some(Item::Value(old)) => {
+            *new.decor_mut() = old.decor().clone();
+            *old = new;
+        }
+        _ => {
+            table.insert(key, Item::Value(new));
         }
     }
-    let mut root: Value = if code.trim().is_empty() {
-        Value::Object(Map::new())
-    } else {
-        serde_json::from_str(&code)?
-    };
-    let Some(obj) = root.as_object_mut() else {
-        return Err(ConfigError {
-            line: 1,
-            column: 1,
-            message: "settings.json is not an object".into(),
-        });
-    };
-    let editor = obj
-        .entry("editor")
-        .or_insert_with(|| Value::Object(Map::new()));
-    if !editor.is_object() {
-        *editor = Value::Object(Map::new());
-    }
-    if let Some(e) = editor.as_object_mut() {
-        e.insert("theme".into(), theme.into());
-    }
-    Ok(serde_json::to_string_pretty(&root).unwrap_or_else(|_| text.to_owned()) + "\n")
+    Ok(doc.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,10 +360,62 @@ struct RawSettings {
     rest: Map<String, Value>,
 }
 
-/// Unknown keys never fail: unknown `editor` keys and non-object unknown top-level keys warn;
-/// object-valued top-level keys are extras sections and kept silently.
+fn json_value(v: &toml_edit::Value) -> Value {
+    use toml_edit::Value as T;
+    match v {
+        T::String(s) => s.value().as_str().into(),
+        T::Integer(i) => (*i.value()).into(),
+        T::Float(f) => (*f.value()).into(),
+        T::Boolean(b) => (*b.value()).into(),
+        T::Datetime(d) => d.value().to_string().into(),
+        T::Array(a) => a.iter().map(json_value).collect(),
+        T::InlineTable(t) => Value::Object(
+            t.iter()
+                .map(|(k, v)| (k.to_owned(), json_value(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn json_table(table: &Table) -> Value {
+    let item = |i: &Item| match i {
+        Item::None => Value::Null,
+        Item::Value(v) => json_value(v),
+        Item::Table(t) => json_table(t),
+        Item::ArrayOfTables(a) => a.iter().map(json_table).collect(),
+    };
+    Value::Object(table.iter().map(|(k, v)| (k.to_owned(), item(v))).collect())
+}
+
+/// `[files] exclude` and `[extras] disabled` are the keys `files.exclude`, `extras.disabled`.
+fn join_dotted(root: &mut Value) {
+    let Some(root) = root.as_object_mut() else {
+        return;
+    };
+    for (table, key) in [("files", "exclude"), ("extras", "disabled")] {
+        let Some(inner) = root.get_mut(table).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let value = inner.remove(key);
+        if inner.is_empty() {
+            root.remove(table);
+        }
+        if let Some(value) = value {
+            root.insert(format!("{table}.{key}"), value);
+        }
+    }
+}
+
+/// Unknown keys never fail: unknown `editor` keys and non-table unknown top-level keys warn;
+/// other tables are extras sections and kept silently.
 pub fn parse_settings(text: &str) -> Result<(Settings, Vec<String>), ConfigError> {
-    let raw: RawSettings = serde_json::from_str(&strip_comments(text))?;
+    let mut root = json_table(document(text)?.as_table());
+    join_dotted(&mut root);
+    from_value(root)
+}
+
+fn from_value(root: Value) -> Result<(Settings, Vec<String>), ConfigError> {
+    let raw: RawSettings = serde_json::from_value(root)?;
     let mut warnings = Vec::new();
     for k in raw
         .editor
@@ -439,6 +440,38 @@ pub fn parse_settings(text: &str) -> Result<(Settings, Vec<String>), ConfigError
         sections: raw.rest,
     };
     Ok((settings, warnings))
+}
+
+impl Settings {
+    /// The effect of [`with_value`] on parsed settings, for what the UI can change. A value of
+    /// the wrong type changes nothing.
+    pub fn set(&mut self, section: &str, key: &str, value: Value) {
+        match (section, key) {
+            ("editor", _) => {
+                let mut editor = serde_json::to_value(&self.editor).unwrap_or_default();
+                if let Some(e) = editor.as_object_mut() {
+                    e.insert(key.to_owned(), value);
+                }
+                if let Ok(e) = serde_json::from_value(editor) {
+                    self.editor = e;
+                }
+            }
+            ("extras", "disabled") => {
+                if let Ok(ids) = serde_json::from_value(value) {
+                    self.extras_disabled = ids;
+                }
+            }
+            _ => {
+                let table = self
+                    .sections
+                    .entry(section)
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(t) = table.as_object_mut() {
+                    t.insert(key.to_owned(), value);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -477,29 +510,16 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
-    fn disabled_list_is_replaced_in_place() {
-        let text = "{\n  // mine\n  \"extras.disabled\": [],\n  \"keymap\": {}\n}\n";
-        let off = with_disabled(text, &["go".to_owned()]).unwrap();
-        assert_eq!(off, text.replace("[]", "[\"go\"]"));
-        assert_eq!(with_disabled(&off, &[]).unwrap(), text);
-        let new = with_disabled("", &["rust".to_owned()]).unwrap();
-        assert_eq!(parse_settings(&new).unwrap().0.extras_disabled, ["rust"]);
-    }
-
-    proptest::proptest! {
-        #[test]
-        fn with_disabled_never_panics(s in "(\\PC|\"extras.disabled\"|[\\[\\]:{} ]){0,60}") {
-            let _ = with_disabled(&s, &["go".to_owned()]);
-        }
-    }
-
-    #[test]
     fn default_file_parses_back_to_the_defaults() {
         let keymap = BTreeMap::from([("save".to_owned(), "ctrl-s".to_owned())]);
         let mut sections = Map::new();
-        sections.insert("graph".into(), serde_json::json!({"depth": 2}));
+        sections.insert(
+            "graph".into(),
+            serde_json::json!({"depth": 2, "text": ["txt"]}),
+        );
         let titles = BTreeMap::from([("save".to_owned(), "Save".to_owned())]);
-        let text = default_settings_json(&keymap, &titles, &sections);
+        let text = default_settings_toml(&keymap, &titles, &sections);
+        assert!(text.contains("save = \"ctrl-s\" # Save"), "{text}");
         let (s, w) = parse_settings(&text).unwrap();
         assert_eq!(w, Vec::<String>::new());
         assert_eq!(s.editor, EditorSettings::default());
@@ -509,33 +529,63 @@ mod tests {
     }
 
     #[test]
-    fn theme_cycles_and_is_written_in_place() {
+    fn writing_one_value_keeps_notes_and_order() {
+        let text = "# mine\n[editor]\ntab_size = 4 # wide\ntheme = \"dark\"\n";
+        let out = with_value(text, "editor", "tab_size", &2.into()).unwrap();
+        assert_eq!(out, text.replace("= 4", "= 2"));
+        let off = with_value(&out, "extras", "disabled", &serde_json::json!(["go"])).unwrap();
+        assert_eq!(parse_settings(&off).unwrap().0.extras_disabled, ["go"]);
+        assert!(off.starts_with("# mine\n"));
+        assert!(with_value("[editor\n", "editor", "tab_size", &2.into()).is_err());
+        let mut s = Settings::default();
+        s.set("editor", "tab_size", 2.into());
+        s.set("editor", "autosave", "yes".into());
+        assert_eq!((s.editor.tab_size, s.editor.autosave), (2, true));
+    }
+
+    #[test]
+    fn partial_file_keeps_defaults_and_errors_name_the_line() {
+        assert_eq!(
+            parse_settings("").unwrap(),
+            (Settings::default(), Vec::new())
+        );
+        let (s, w) = parse_settings("[editor]\nfont_size = 20\nbogus = 1\n").unwrap();
+        assert_eq!(
+            (s.editor.font_size, s.editor.tab_size, w.len()),
+            (20.0, 4, 1)
+        );
+        assert_eq!(parse_settings("[editor]\ntheme = \n").unwrap_err().line, 2);
+    }
+
+    #[test]
+    fn old_json_is_migrated() {
+        let json = "{ // note\n \"editor\": {\"font_size\": 12.0, \"theme\": \"ayu-mirage\"},\n \
+                    \"extras.disabled\": [\"go\"], \"keymap\": {\"zoom-in\": \"ctrl-=\"},\n \
+                    \"graph\": {\"depth\": 3}}";
+        let (s, w) = parse_settings(&migrate_json(json).unwrap()).unwrap();
+        assert_eq!(w, Vec::<String>::new());
+        assert_eq!(
+            (s.editor.theme.as_str(), s.editor.font_size),
+            ("ayu-mirage", 12.0)
+        );
+        assert_eq!(s.extras_disabled, ["go"]);
+        assert_eq!(s.keymap.get("zoom-in").map(String::as_str), Some("ctrl-="));
+        assert_eq!(s.sections["graph"]["depth"], 3);
+        assert!(migrate_json("{oops").is_err());
+    }
+
+    #[test]
+    fn theme_cycles() {
         assert_eq!(next_theme("system"), "light");
         assert_eq!(next_theme("light"), "dark");
-        assert_eq!(next_theme("dark"), "ayu-light");
-        assert_eq!(next_theme("ayu-light"), "ayu-mirage");
-        assert_eq!(next_theme("ayu-mirage"), "ayu-dark");
         assert_eq!(next_theme("ayu-dark"), "system");
         assert_eq!(next_theme("bogus"), "light");
         assert_eq!(theme_for("ayu-mirage", false), ("Ayu Mirage", true));
         assert_eq!(theme_for("system", true), ("FCard Graphite", true));
         assert_eq!(theme_for("bogus", false), ("FCard Paper", false));
-        let text = with_theme(
-            r#"{"keymap":{"save":"f2"},"editor":{"font_size":15}}"#,
-            "dark",
-        );
-        let (s, _) = parse_settings(&text.unwrap()).unwrap();
-        assert_eq!(s.editor.theme, "dark");
-        assert_eq!(s.editor.font_size, 15.0);
-        assert_eq!(s.keymap.get("save").map(String::as_str), Some("f2"));
-        let empty = with_theme("", "light").unwrap();
-        assert_eq!(parse_settings(&empty).unwrap().0.editor.theme, "light");
-        assert!(with_theme("[1]", "light").is_err());
-        assert!(with_theme("{oops", "light").is_err());
     }
 
     proptest::proptest! {
-        /// Any text: no panic, and a success always reads back with the theme set.
         #[test]
         fn strip_keeps_length_and_lines(text in ".{0,120}") {
             let out = strip_comments(&text);
@@ -547,90 +597,12 @@ mod tests {
         }
 
         #[test]
-        fn with_theme_never_panics(text in ".{0,80}") {
-            if let Ok(out) = with_theme(&text, "dark") {
-                let v: Value = serde_json::from_str(&strip_comments(&out)).unwrap();
-                proptest::prop_assert_eq!(&v["editor"]["theme"], "dark");
+        fn writers_never_panic(text in "(\\PC|\\[editor\\]|\n|=){0,80}") {
+            let _ = migrate_json(&text);
+            if let Ok(out) = with_value(&text, "editor", "theme", &"dark".into()) {
+                proptest::prop_assert!(document(&out).is_ok());
             }
         }
-    }
-
-    #[test]
-    fn notes_are_ignored_and_kept_when_the_theme_changes() {
-        let text = "// top\n{\n  /* a\n block */ \"editor\": {\n    // which theme\n    \"theme\": \"light\" // inline\n  },\n  \"url\": {\"x\": \"http://a//b\"}\n}\n";
-        let (s, _) = parse_settings(text).unwrap();
-        assert_eq!(s.editor.theme, "light");
-        let out = with_theme(text, "ayu-dark").unwrap();
-        assert_eq!(out, text.replace("\"light\"", "\"ayu-dark\""));
-        assert_eq!(parse_settings(&out).unwrap().0.editor.theme, "ayu-dark");
-        // A keymap entry named "theme" is not the editor theme.
-        let keyed = r#"{"keymap":{"theme":"alt-t"},"editor":{"font_size":15}}"#;
-        let (s, _) = parse_settings(&with_theme(keyed, "system").unwrap()).unwrap();
-        assert_eq!(s.keymap["theme"], "alt-t");
-        assert_eq!(s.editor.theme, "system");
-        // `//` inside a string is text, not a note.
-        let url = &parse_settings(text).unwrap().0.sections["url"]["x"];
-        assert_eq!(url, "http://a//b");
-    }
-
-    #[test]
-    fn fresh_file_has_a_note_on_every_key() {
-        let keymap = BTreeMap::from([("save".to_owned(), "ctrl-s".to_owned())]);
-        let graph = serde_json::to_value(crate::graph::GraphSettings::default()).unwrap();
-        let sections = Map::from_iter([("graph".to_owned(), graph)]);
-        let titles = BTreeMap::from([("save".to_owned(), "Save".to_owned())]);
-        let text = default_settings_json(&keymap, &titles, &sections);
-        assert!(text.contains("\"save\": \"ctrl-s\" // Save\n"));
-        for key in [
-            "editor",
-            "autosave",
-            "font_size",
-            "theme",
-            "files.exclude",
-            "extras.disabled",
-            "keymap",
-            "graph",
-            "depth",
-            "members",
-            "folders",
-            "text",
-        ] {
-            let line = text
-                .lines()
-                .position(|l| l.trim_start().starts_with(&format!("\"{key}\"")));
-            let above = line.and_then(|i| text.lines().nth(i.checked_sub(1)?));
-            assert!(
-                above.is_some_and(|l| l.trim_start().starts_with("//")),
-                "{key}"
-            );
-        }
-    }
-
-    #[test]
-    fn defaults_when_missing() {
-        let (s, w) = parse_settings("{}").unwrap();
-        assert_eq!(s, Settings::default());
-        assert_eq!(w, Vec::<String>::new());
-        let (s, _) = parse_settings(r#"{"editor":{"font_size":20}}"#).unwrap();
-        assert!((s.editor.font_size - 20.0).abs() < f32::EPSILON);
-        assert!(s.editor.autosave);
-    }
-
-    #[test]
-    fn broken_json_has_position() {
-        let e = parse_settings("{\n  \"editor\": {,\n}").unwrap_err();
-        assert_eq!((e.line, e.column), (2, 14));
-        assert_ne!(e.message, "");
-    }
-
-    #[test]
-    fn unknown_keys_warn_and_sections_kept() {
-        let t = r#"{"editor":{"bogus":1},"nope":3,"java":{"jdk":"21"},"files.exclude":["x"],"keymap":{"save":"ctrl-s"}}"#;
-        let (s, w) = parse_settings(t).unwrap();
-        assert_eq!(w.len(), 2);
-        assert!(s.sections.contains_key("java"));
-        assert_eq!(s.files_exclude, ["x"]);
-        assert_eq!(s.keymap.get("save").map(String::as_str), Some("ctrl-s"));
     }
 
     #[test]

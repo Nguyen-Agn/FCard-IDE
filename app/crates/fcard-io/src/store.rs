@@ -1,4 +1,4 @@
-//! settings.json and session.json in the config/state dirs.
+//! settings.toml and session.json in the config/state dirs.
 
 use crate::{dirs, fs};
 use fcard_logic::config::{self, ConfigError, Session, Settings};
@@ -12,27 +12,44 @@ fn describe(file: &str, e: &ConfigError) -> String {
     )
 }
 
+/// First start after the move to TOML: write settings.toml from the old settings.json, which is
+/// left in place. Returns what to tell the user.
+fn migrate(dir: &Path) -> Option<String> {
+    let (old, new) = (dir.join("settings.json"), dir.join("settings.toml"));
+    if new.exists() {
+        return None;
+    }
+    let text = std::fs::read_to_string(old).ok()?;
+    Some(match config::migrate_json(&text) {
+        Ok(toml) => match fs::create_file(&new, &toml) {
+            Ok(()) => "Settings moved to settings.toml (settings.json is kept, unused).".into(),
+            Err(e) => format!("settings.toml: cannot write ({e}); using defaults."),
+        },
+        Err(e) => describe("settings.json", &e),
+    })
+}
+
 /// Missing file => defaults, no error. Broken => defaults + error text with line:col.
 pub fn read_settings() -> (Settings, Vec<String>) {
-    let path = dirs::config_dir().join("settings.json");
-    let text = match std::fs::read_to_string(&path) {
+    let dir = dirs::config_dir();
+    let mut notes: Vec<String> = migrate(&dir).into_iter().collect();
+    let text = match std::fs::read_to_string(dir.join("settings.toml")) {
         Ok(t) => t,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Settings::default(), vec![]),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Settings::default(), notes),
         Err(e) => {
-            return (
-                Settings::default(),
-                vec![format!("settings.json: cannot read ({e})")],
-            );
+            notes.push(format!("settings.toml: cannot read ({e})"));
+            return (Settings::default(), notes);
         }
     };
     match config::parse_settings(&text) {
-        Ok((s, mut w)) => {
-            for m in &mut w {
-                *m = format!("settings.json: {m}");
-            }
-            (s, w)
+        Ok((s, warnings)) => {
+            notes.extend(warnings.iter().map(|m| format!("settings.toml: {m}")));
+            (s, notes)
         }
-        Err(e) => (Settings::default(), vec![describe("settings.json", &e)]),
+        Err(e) => {
+            notes.push(describe("settings.toml", &e));
+            (Settings::default(), notes)
+        }
     }
 }
 

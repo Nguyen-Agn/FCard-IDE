@@ -13,6 +13,7 @@ mod motion;
 mod nav;
 mod notify;
 mod settings;
+mod settings_page;
 mod state;
 mod structure;
 mod theme;

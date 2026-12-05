@@ -1,9 +1,7 @@
 //! The Extensions tab: turn languages on or off and install their servers.
 
-use fcard_io::fs;
-use fcard_logic::{config::with_disabled, text::TextFormat};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, ParentElement as _, SharedString, Styled as _, Window,
+    App, Context, Entity, ParentElement as _, SharedString, Styled as _, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants},
@@ -13,17 +11,27 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use std::sync::Arc;
 
 use crate::{
     contracts::{Package, TaskSpec, task_host},
     notify::{Level, notify},
-    workspace::Workspace,
+    workspace::{Page, Workspace},
 };
 
 impl Workspace {
     /// Open (or switch to) the Extensions tab in the center.
     pub fn show_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = Page::Extensions;
+        self.show_page(window, cx);
+    }
+
+    /// Ctrl+, : the Settings page, in the same tab.
+    pub fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = Page::Settings;
+        self.show_page(window, cx);
+    }
+
+    fn show_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.autosave_active(window, cx);
         self.extra_tab_shown = false;
         self.extensions = Some(true);
@@ -81,7 +89,11 @@ impl Workspace {
                             .bg(primary),
                     )
                 })
-                .child("Extensions")
+                .child(if self.page == Page::Settings {
+                    "Settings"
+                } else {
+                    "Extensions"
+                })
                 .child(
                     Button::new("extensions-close")
                         .ghost()
@@ -92,7 +104,7 @@ impl Workspace {
                             ws.close_extensions(window, cx);
                         })),
                 )
-                .on_click(cx.listener(|ws, _, window, cx| ws.show_extensions(window, cx))),
+                .on_click(cx.listener(|ws, _, window, cx| ws.show_page(window, cx))),
         )
     }
 
@@ -122,41 +134,20 @@ impl Workspace {
         !self.settings.extras_disabled.iter().any(|d| d == id)
     }
 
-    /// Flip `id` in `extras.disabled` and write settings.json.
+    /// Flip `id` in `extras.disabled` and write settings.toml.
     pub(crate) fn toggle_extension(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut settings = (*self.settings).clone();
+        let mut ids = self.settings.extras_disabled.clone();
         if self.is_enabled(id) {
-            settings.extras_disabled.push(id.to_owned());
+            ids.push(id.to_owned());
         } else {
-            settings.extras_disabled.retain(|d| d != id);
+            ids.retain(|d| d != id);
         }
-        let ids = settings.extras_disabled.clone();
-        self.settings = Arc::new(settings);
-        cx.notify();
-        let (dir, path) = (self.config_dir.clone(), self.settings_path());
-        let task = cx.background_spawn(async move {
-            fs::create_dir(&dir).ok(); // fails harmlessly when it exists
-            let (old, format, stamp) = match fs::load(&path) {
-                Ok(l) => (l.text, l.format, Some(l.stamp)),
-                Err(_) => (String::new(), TextFormat::default(), None),
-            };
-            let text = with_disabled(&old, &ids).map_err(|e| e.message)?;
-            fs::save(&path, &text, format, stamp)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        });
-        cx.spawn_in(window, async move |_, cx| {
-            let Err(e) = task.await else { return };
-            let msg = format!("Extensions not saved to settings.json: {e}");
-            cx.update(|window, cx| notify(window, cx, Level::Warn, msg))
-                .ok();
-        })
-        .detach();
+        self.change_setting(("extras", "disabled"), ids.into(), window, cx);
     }
 
     /// Run the package's install command in a task terminal.

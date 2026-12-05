@@ -470,24 +470,19 @@ fn settings_file_lists_every_default_and_keeps_user_edits(cx: &mut TestAppContex
     let f = fixture(cx, vec![Box::new(Tuned)], Settings::default());
     let path = cx.read(|cx| f.ws.read(cx).settings_path());
     let open = |cx: &mut TestAppContext| {
-        with_ws(&f, cx, Workspace::open_settings);
+        with_ws(&f, cx, Workspace::open_settings_file);
         cx.run_until_parked();
         fcard_io::fs::load(&path).expect("settings").text
     };
     let text = open(cx);
-    for want in [
-        "\"editor\"",
-        "\"files.exclude\"",
-        "\"tuned-run\": \"f9\"",
-        "\"tuned\"",
-    ] {
+    for want in ["[editor]", "[files]", "tuned-run = \"f9\"", "[tuned]"] {
         assert!(text.contains(want), "{want} missing in {text}");
     }
-    // An untouched `{}` is filled in; anything else is the user's and stays.
-    fcard_io::fs::save(&path, "{}\n", TextFormat::default(), None).expect("reset");
-    assert!(open(cx).contains("\"keymap\""));
-    fcard_io::fs::save(&path, "{\"keymap\":{}}\n", TextFormat::default(), None).expect("edit");
-    assert_eq!(open(cx), "{\"keymap\":{}}\n");
+    // An empty file is filled in; anything else is the user's and stays.
+    fcard_io::fs::save(&path, "\n", TextFormat::default(), None).expect("reset");
+    assert!(open(cx).contains("[keymap]"));
+    fcard_io::fs::save(&path, "[keymap]\n", TextFormat::default(), None).expect("edit");
+    assert_eq!(open(cx), "[keymap]\n");
 }
 
 #[gpui_kit::test]
@@ -521,6 +516,39 @@ fn theme_button_cycles_and_saves(cx: &mut TestAppContext) {
             assert_eq!(in_use, name);
         }
     }
+}
+
+#[gpui_kit::test]
+fn ui_changes_write_only_their_value(cx: &mut TestAppContext) {
+    let f = fixture(cx, Vec::new(), Settings::default());
+    let path = cx.read(|cx| f.ws.read(cx).settings_path());
+    let write = |cx: &mut TestAppContext, key: &'static str, value: u32| {
+        with_ws(&f, cx, move |ws, window, cx| {
+            ws.change_setting(("editor", key), value.into(), window, cx);
+        });
+    };
+    write(cx, "tab_size", 2);
+    cx.run_until_parked();
+    let text = fcard_io::fs::load(&path).expect("settings").text;
+    let noted = format!("# mine\n{text}");
+    fcard_io::fs::save(&path, &noted, TextFormat::default(), None).expect("note");
+    // two quick clicks: neither write is lost
+    write(cx, "tab_size", 8);
+    write(cx, "font_size", 15);
+    cx.run_until_parked();
+    let text = fcard_io::fs::load(&path).expect("settings").text;
+    assert!(text.starts_with("# mine\n"), "{text}");
+    let (s, _) = fcard_logic::config::parse_settings(&text).expect("valid");
+    assert_eq!((s.editor.tab_size, s.editor.font_size), (8, 15.0));
+    // a broken file is never overwritten
+    fcard_io::fs::save(&path, "[oops\n", TextFormat::default(), None).expect("break");
+    write(cx, "tab_size", 3);
+    cx.run_until_parked();
+    assert_eq!(fcard_io::fs::load(&path).expect("settings").text, "[oops\n");
+    with_ws(&f, cx, Workspace::show_settings);
+    cx.run_until_parked();
+    cx.update_window(f.window, |_, window, cx| window.render_frame(cx))
+        .expect("window");
 }
 
 /// Many hub buttons, so the hub must wrap to several rows.

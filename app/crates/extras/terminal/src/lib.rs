@@ -27,7 +27,7 @@ fn always(_: &App) -> bool {
     true
 }
 
-/// `terminal.scrollback` of settings.json.
+/// `terminal.scrollback` of settings.toml.
 pub(crate) fn scrollback(s: &fcard_logic::config::Settings) -> usize {
     s.sections
         .get("terminal")

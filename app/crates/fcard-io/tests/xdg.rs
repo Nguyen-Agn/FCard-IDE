@@ -34,10 +34,27 @@ fn settings_missing_gives_defaults() {
 fn settings_broken_reports_position() {
     with_xdg("settings_broken_reports_position", |_| {
         std::fs::create_dir_all(dirs::config_dir()).unwrap();
-        std::fs::write(dirs::config_dir().join("settings.json"), "{\n \"a\": }").unwrap();
+        std::fs::write(dirs::config_dir().join("settings.toml"), "\na =\n").unwrap();
         let (s, w) = store::read_settings();
         assert_eq!(s, fcard_logic::config::Settings::default());
         assert!(w.first().unwrap().contains("line 2"), "{w:?}");
+    });
+}
+
+#[test]
+fn settings_json_is_migrated_once_and_kept() {
+    with_xdg("settings_json_is_migrated_once_and_kept", |_| {
+        let dir = dirs::config_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = "{\"editor\": {\"tab_size\": 2}} // mine";
+        std::fs::write(dir.join("settings.json"), old).unwrap();
+        let (s, w) = store::read_settings();
+        assert_eq!((s.editor.tab_size, w.len()), (2, 1), "{w:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("settings.json")).unwrap(),
+            old
+        );
+        assert_eq!(store::read_settings(), (s, Vec::new()));
     });
 }
 

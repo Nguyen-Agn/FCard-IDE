@@ -235,7 +235,7 @@ pub struct ExtraHost {
     pub(crate) providers: Vec<Arc<dyn StructureProvider>>,
     pub(crate) left: Vec<(&'static str, &'static str, ViewBuilder)>,
     pub(crate) tabs: Vec<(&'static str, ViewBuilder)>,
-    /// Default sections the extras read, written out when settings.json is first opened.
+    /// Default sections the extras read, written out when settings.toml is first opened.
     pub(crate) defaults: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -308,8 +308,8 @@ impl ExtraHost {
         self.settings.clone()
     }
 
-    /// This extra's section of `settings.json` (defaults when absent or invalid). The defaults
-    /// are also listed in a fresh settings.json, so the user sees what can be changed.
+    /// This extra's section of `settings.toml` (defaults when absent or invalid). The defaults
+    /// are also listed in a fresh settings.toml, so the user sees what can be changed.
     pub fn settings<T: DeserializeOwned + Default + Serialize>(&mut self) -> T {
         if let Ok(v) = serde_json::to_value(T::default()) {
             self.defaults.insert(self.id.to_owned(), v);

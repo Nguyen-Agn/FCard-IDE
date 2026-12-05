@@ -26,7 +26,10 @@ pub struct Change {
 
 /// Does this file's language comment lines with `//`?
 pub fn slash_comments(path: &Path) -> bool {
-    let known = ["java", "rs", "go", "js", "ts", "c", "h", "cpp", "kt"];
+    let known = [
+        "java", "rs", "go", "js", "jsx", "mjs", "cjs", "ts", "tsx", "c", "h", "cpp", "cc", "cxx",
+        "hpp", "hh", "cs", "kt",
+    ];
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| known.contains(&e))

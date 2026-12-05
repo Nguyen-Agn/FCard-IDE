@@ -50,20 +50,19 @@ FCard tìm jdtls theo thứ tự: setting `java.jdtls.path` → biến `FCARD_JD
 | Settings | `Ctrl+,` |
 | Zoom | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 
-Mọi phím đổi được trong `settings.json`.
+Mọi phím đổi được trong `settings.toml`.
 
 ## Cài đặt
 
-`Ctrl+,` mở `~/.config/fcard/settings.json`. Lần đầu tệp được tạo với mọi giá trị mặc định, mỗi mục có một dòng `//` giải thích:
+`Ctrl+,` mở trang Settings: công tắc, nút `−` / `+` và danh sách theme. Nút **Open TOML** mở `~/.config/fcard/settings.toml`, mỗi mục có một dòng `#` giải thích. Trang chỉ ghi giá trị bạn đổi, comment được giữ nguyên.
 
-```jsonc
-{
-  "editor": {
-    // "system" (follows the OS), "light", "dark", "ayu-light", "ayu-mirage", "ayu-dark".
-    "theme": "ayu-mirage"
-  }
-}
+```toml
+[editor]
+# "system" (follows the OS), "light", "dark", "ayu-light", "ayu-mirage", "ayu-dark".
+theme = "ayu-mirage"
 ```
+
+Nếu còn `settings.json` cũ, lần chạy đầu app chuyển nó sang `settings.toml` và giữ file cũ.
 
 Xóa một khóa để về mặc định. Lưu là áp dụng ngay, riêng `keymap` cần mở lại app. Màu sửa được trong `~/.config/fcard/theme.json` (cùng định dạng `app/themes/fcard.json`).
 

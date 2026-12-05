@@ -13,7 +13,8 @@ fcard-logic.workspace = true
 fcard-io.workspace = true
 anyhow.workspace = true
 # Direct, not workspace: the workspace entry enables every tree-sitter grammar (K5: grammars live in extras).
-gpui-kit = { version = "=0.12.0" }
+# `tree-sitter-languages`: highlighting only, for every language the editor library ships.
+gpui-kit = { version = "=0.12.0", features = ["tree-sitter-languages"] }
 log.workspace = true
 lsp-types.workspace = true
 # Already in the dependency tree: typed extra sections, and the watcher -> main-thread channel (design 4.2).

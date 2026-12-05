@@ -1,8 +1,11 @@
-//! Extras `go` and `rust`: structure (focus, panel, graph), completion, errors, hover and go to
-//! definition. Each can be turned off in settings: `"extras.disabled": ["go"]`. No Run yet.
+//! One extra per language: completion, errors, hover and go to definition from its language
+//! server, started with the first file of the language. A missing server is offered for install;
+//! without it the file is only highlighted. Go and Rust also have structure (focus, panel,
+//! graph). Each can be turned off in settings: `[extras] disabled = ["go"]`. No Run yet.
 
 mod editor;
 mod lsp;
+mod spec;
 
 use std::{path::Path, sync::Arc};
 
@@ -12,6 +15,8 @@ use fcard_logic::outline::{
     code::{self, Lang},
 };
 use gpui_kit::App;
+
+use spec::Spec;
 
 struct Structure(Lang);
 
@@ -32,49 +37,34 @@ impl StructureProvider for Structure {
     }
 }
 
-fn activate(lang: Lang, host: &mut ExtraHost, cx: &mut App) {
-    host.structure_provider(Arc::new(Structure(lang)));
-    lsp::register(lang, host, cx);
-}
+struct Language(&'static Spec);
 
-fn package(title: &'static str, lang: Lang) -> Package {
-    Package {
-        title,
-        server: lsp::server_name(lang),
-        install: Some(lsp::install_command(lang)),
-    }
-}
-
-pub struct Go;
-
-impl Extra for Go {
+impl Extra for Language {
     fn id(&self) -> &'static str {
-        "go"
+        self.0.id
     }
 
     fn activate(&self, host: &mut ExtraHost, cx: &mut App) -> anyhow::Result<()> {
-        activate(Lang::Go, host, cx);
+        if let Some(lang) = self.0.structure {
+            host.structure_provider(Arc::new(Structure(lang)));
+        }
+        lsp::register(self.0, host, cx);
         Ok(())
     }
 
     fn package(&self) -> Option<Package> {
-        Some(package("Go", Lang::Go))
+        Some(Package {
+            title: self.0.title,
+            server: self.0.server,
+            install: self.0.install,
+        })
     }
 }
 
-pub struct Rust;
-
-impl Extra for Rust {
-    fn id(&self) -> &'static str {
-        "rust"
-    }
-
-    fn activate(&self, host: &mut ExtraHost, cx: &mut App) -> anyhow::Result<()> {
-        activate(Lang::Rust, host, cx);
-        Ok(())
-    }
-
-    fn package(&self) -> Option<Package> {
-        Some(package("Rust", Lang::Rust))
-    }
+/// Every language this crate ships.
+pub fn extras() -> Vec<Box<dyn Extra>> {
+    spec::ALL
+        .iter()
+        .map(|s| Box::new(Language(s)) as Box<dyn Extra>)
+        .collect()
 }

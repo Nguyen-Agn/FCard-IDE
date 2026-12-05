@@ -999,7 +999,47 @@ fn write_backup(path: &Path, text: &str) {
     }
 }
 
+/// The highlighter's name for a file: its extension, or the language of one it does not know.
 fn ext_of(path: &Path) -> String {
-    path.extension()
-        .map_or_else(String::new, |e| e.to_string_lossy().into_owned())
+    match path.file_name().and_then(|n| n.to_str()) {
+        Some("Makefile" | "makefile" | "GNUmakefile") => return "make".into(),
+        Some("CMakeLists.txt") => return "cmake".into(),
+        _ => {}
+    }
+    let ext = path
+        .extension()
+        .map_or_else(String::new, |e| e.to_string_lossy().into_owned());
+    match ext.as_str() {
+        "h" => "c",
+        "hpp" | "hh" | "cc" | "cxx" => "cpp",
+        "htm" => "html",
+        "mjs" | "cjs" | "jsx" => "js",
+        "mk" => "make",
+        "bash" | "zsh" => "bash",
+        "patch" => "diff",
+        "gql" => "graphql",
+        "exs" => "elixir",
+        "sc" | "sbt" => "scala",
+        _ => return ext,
+    }
+    .into()
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn names_for_the_highlighter() {
+        for (file, want) in [
+            ("a/Makefile", "make"),
+            ("CMakeLists.txt", "cmake"),
+            ("x.h", "c"),
+            ("x.jsx", "js"),
+            ("x.toml", "toml"),
+            ("LICENSE", ""),
+        ] {
+            assert_eq!(ext_of(Path::new(file)), want, "{file}");
+        }
+    }
 }

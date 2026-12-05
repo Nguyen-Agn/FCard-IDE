@@ -106,6 +106,12 @@ pub const ROW_REM: f32 = 22.0 / BASE_REM;
 struct Handle(Entity<Workspace>);
 impl Global for Handle {}
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    Extensions,
+    Settings,
+}
+
 pub struct Workspace {
     pub(crate) focus: FocusHandle,
     pub(crate) root: Option<PathBuf>,
@@ -125,7 +131,11 @@ pub struct Workspace {
     pub(crate) extra_tab_shown: bool,
     /// The Extensions tab: `None` closed, else whether it is the one shown.
     pub(crate) extensions: Option<bool>,
-    /// Extras' default settings sections (for a fresh settings.json).
+    /// What the page tab shows.
+    pub(crate) page: Page,
+    /// The last write of settings.toml; the next one waits for it.
+    pub(crate) settings_write: Option<Task<()>>,
+    /// Extras' default settings sections (for a fresh settings.toml).
     pub(crate) setting_defaults: serde_json::Map<String, serde_json::Value>,
     pub(crate) tab_scroll: ScrollHandle,
     /// Paths of closed tabs, last closed last.
@@ -286,6 +296,8 @@ impl Workspace {
             extra_tab: None,
             extra_tab_shown: false,
             extensions: None,
+            page: Page::Extensions,
+            settings_write: None,
             setting_defaults: serde_json::Map::new(),
             tab_scroll: ScrollHandle::new(),
             closed: Vec::new(),
@@ -468,7 +480,7 @@ impl Workspace {
         self.settings.editor.font_size * self.session.zoom
     }
 
-    /// Zoom is saved in the session, never in settings.json.
+    /// Zoom is saved in the session, never in settings.toml.
     pub(crate) fn set_zoom(&mut self, zoom: f32, window: &mut Window, cx: &mut Context<Self>) {
         // Round to 2 decimals so repeated steps do not drift (0.1 + 0.1 + ...).
         self.session.zoom = ((zoom * 100.0).round() / 100.0).clamp(ZOOM_MIN, ZOOM_MAX);
@@ -663,7 +675,7 @@ impl Render for Workspace {
                 ws.show_extensions(window, cx);
             }))
             .on_action(cx.listener(|ws, _: &commands::OpenSettings, window, cx| {
-                ws.open_settings(window, cx);
+                ws.show_settings(window, cx);
             }))
             .on_action(cx.listener(|ws, _: &commands::CycleTheme, window, cx| {
                 ws.cycle_theme(window, cx);

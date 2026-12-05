@@ -1,10 +1,12 @@
-//! settings.json: open it as a tab, reload it when it changes (design 5.1 Settings, F3).
+//! settings.toml: write it, open it as a tab, reload it when it changes (design 5.1 Settings, F3).
 
 use std::{path::PathBuf, sync::Arc};
 
+use serde_json::Value;
+
 use fcard_io::fs;
 use fcard_logic::{
-    config::{default_settings_json, next_theme, parse_settings, theme_for, with_theme},
+    config::{Settings, default_settings_toml, next_theme, parse_settings, theme_for, with_value},
     text::TextFormat,
 };
 use gpui_kit::{
@@ -20,7 +22,7 @@ use crate::{
 
 impl Workspace {
     pub fn settings_path(&self) -> PathBuf {
-        self.config_dir.join("settings.json")
+        self.config_dir.join("settings.toml")
     }
 
     pub(crate) fn tab_size(&self) -> TabSize {
@@ -30,9 +32,9 @@ impl Workspace {
         }
     }
 
-    /// Ctrl+, : write every default (editor, keys, extras' sections) when the file is missing or
-    /// still `{}`, then open it as a normal tab.
-    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Write every default (editor, keys, extras' sections) when the file is missing or
+    /// still empty, then open it as a normal tab.
+    pub fn open_settings_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (dir, path) = (self.config_dir.clone(), self.settings_path());
         let create = path.clone();
         // Every command, unbound ones as "", so the file shows what can be bound.
@@ -50,12 +52,12 @@ impl Workspace {
             .iter()
             .map(|c| (c.id.to_owned(), c.title.to_owned()))
             .collect();
-        let text = default_settings_json(&keymap, &titles, &self.setting_defaults);
+        let text = default_settings_toml(&keymap, &titles, &self.setting_defaults);
         let task = cx.background_spawn(async move {
             fs::create_dir(&dir).ok(); // fails harmlessly when it exists
             match fs::load(&create) {
                 // Only an untouched file is replaced; anything the user wrote is kept.
-                Ok(l) if l.text.trim() == "{}" => {
+                Ok(l) if l.text.trim().is_empty() => {
                     fs::save(&create, &text, l.format, Some(l.stamp)).ok();
                 }
                 Ok(_) => {}
@@ -72,14 +74,10 @@ impl Workspace {
         .detach();
     }
 
-    /// Hub button: next theme (system, then each of `config::THEMES`), shown at once, named in a
-    /// notice and kept in settings.json (the reload that follows the write confirms it).
+    /// Hub button: next theme (system, then each of `config::THEMES`), named in a notice.
     pub fn cycle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let theme = next_theme(&self.settings.editor.theme);
-        let mut settings = (*self.settings).clone();
-        theme.clone_into(&mut settings.editor.theme);
-        self.settings = Arc::new(settings);
-        self.apply_mode(window, cx);
+        self.change_setting(("editor", "theme"), theme.into(), window, cx);
         let os: ThemeMode = window.appearance().into();
         let (name, _) = theme_for(theme, os.is_dark());
         let label = if theme == "system" {
@@ -88,26 +86,57 @@ impl Workspace {
             format!("Theme: {name}")
         };
         notify(window, cx, Level::Info, label);
-        cx.notify();
+    }
+
+    /// A change made in the app: apply it now, then write only that value to settings.toml. A
+    /// file that does not parse is left alone.
+    pub fn change_setting(
+        &mut self,
+        (section, key): (&str, &str),
+        value: Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut settings = (*self.settings).clone();
+        settings.set(section, key, value.clone());
+        self.use_settings(settings, window, cx);
         let (dir, path) = (self.config_dir.clone(), self.settings_path());
-        let task = cx.background_spawn(async move {
-            fs::create_dir(&dir).ok(); // fails harmlessly when it exists
-            let (old, format, stamp) = match fs::load(&path) {
-                Ok(l) => (l.text, l.format, Some(l.stamp)),
-                Err(_) => (String::new(), TextFormat::default(), None),
-            };
-            let text = with_theme(&old, theme).map_err(|e| e.message)?;
-            fs::save(&path, &text, format, stamp)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        });
-        cx.spawn_in(window, async move |_, cx| {
+        let (section, key) = (section.to_owned(), key.to_owned());
+        // One write at a time: each reads what the one before it wrote.
+        let before = self.settings_write.take();
+        self.settings_write = Some(cx.spawn_in(window, async move |_, cx| {
+            if let Some(before) = before {
+                before.await;
+            }
+            let task = cx.background_executor().spawn(async move {
+                fs::create_dir(&dir).ok(); // fails harmlessly when it exists
+                let (old, format, stamp) = match fs::load(&path) {
+                    Ok(l) => (l.text, l.format, Some(l.stamp)),
+                    Err(_) => (String::new(), TextFormat::default(), None),
+                };
+                let text = with_value(&old, &section, &key, &value)
+                    .map_err(|e| format!("line {}: {}", e.line, e.message))?;
+                fs::save(&path, &text, format, stamp)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            });
             let Err(e) = task.await else { return };
-            let msg = format!("Theme not saved to settings.json: {e}");
+            let msg = format!("Not saved to settings.toml: {e}");
             cx.update(|window, cx| notify(window, cx, Level::Warn, msg))
                 .ok();
-        })
-        .detach();
+        }));
+    }
+
+    fn use_settings(&mut self, settings: Settings, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = Arc::new(settings);
+        self.settings = settings.clone();
+        self.apply_mode(window, cx);
+        let tab = self.tab_size();
+        for doc in &self.docs {
+            doc.state.update(cx, |s, cx| s.set_tab_size(tab, cx));
+        }
+        self.emit(WorkspaceEvent::SettingsChanged(settings), window, cx);
+        cx.notify();
     }
 
     fn settings_ready(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -117,7 +146,7 @@ impl Workspace {
         self.open_path(path, window, cx);
     }
 
-    /// Re-read settings.json; a broken file keeps the old settings and reports line:column.
+    /// Re-read settings.toml; a broken file keeps the old settings and reports line:column.
     pub(crate) fn reload_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.settings_path();
         let task = cx.background_spawn(async move { fs::load(&path) });
@@ -143,24 +172,16 @@ impl Workspace {
         match parse_settings(&text) {
             Ok((settings, warnings)) => {
                 for w in warnings {
-                    notify(window, cx, Level::Warn, format!("settings.json: {w}"));
+                    notify(window, cx, Level::Warn, format!("settings.toml: {w}"));
                 }
-                let settings = Arc::new(settings);
-                self.settings = settings.clone();
-                self.apply_mode(window, cx);
-                let tab = self.tab_size();
-                for doc in &self.docs {
-                    doc.state.update(cx, |s, cx| s.set_tab_size(tab, cx));
-                }
-                self.emit(WorkspaceEvent::SettingsChanged(settings), window, cx);
-                cx.notify();
+                self.use_settings(settings, window, cx);
             }
             Err(e) => notify(
                 window,
                 cx,
                 Level::Error,
                 format!(
-                    "settings.json line {}, column {}: {}. Keeping the previous settings; fix the file and save it.",
+                    "settings.toml line {}, column {}: {}. Keeping the previous settings; fix the file and save it.",
                     e.line, e.column, e.message
                 ),
             ),

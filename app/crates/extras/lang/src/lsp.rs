@@ -1,4 +1,4 @@
-//! `gopls` and `rust-analyzer`: started with the first file of their language; document sync,
+//! Language servers: started with the first file of their language; document sync,
 //! diagnostics, restarts and status.
 // shortcut: no quick fix, rename or format yet; add them when asked.
 
@@ -19,45 +19,16 @@ use fcard_io::{
     lsp::{self, Client, Incoming, IncomingRx, ReplyRx},
     servers,
 };
-use fcard_logic::{
-    lsp::{path_to_uri, uri_to_path},
-    outline::code::Lang,
-};
+use fcard_logic::lsp::{path_to_uri, uri_to_path};
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Global, IntoElement, ParentElement as _, Render,
     SharedString, Window, component::input::Rope, div,
 };
 use serde_json::{Value, json};
 
-use crate::editor;
+use crate::{editor, spec::Spec};
 
 const RESTARTS: u8 = 3;
-
-/// The program and arguments that install the server.
-pub fn install_command(lang: Lang) -> (&'static str, &'static [&'static str]) {
-    match lang {
-        Lang::Go => ("go", &["install", "golang.org/x/tools/gopls@latest"]),
-        Lang::Rust => ("rustup", &["component", "add", "rust-analyzer"]),
-    }
-}
-
-pub fn server_name(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Go => "gopls",
-        Lang::Rust => "rust-analyzer",
-    }
-}
-
-fn language_id(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Go => "go",
-        Lang::Rust => "rust",
-    }
-}
-
-pub fn lang_of(path: &Path) -> Option<Lang> {
-    Lang::of_extension(path.extension()?.to_str()?)
-}
 
 pub fn uri(path: &Path) -> String {
     path_to_uri(&path.to_string_lossy())
@@ -74,7 +45,7 @@ struct Server {
 }
 
 struct Doc {
-    lang: Lang,
+    lang: &'static Spec,
     version: i32,
     /// `None` until `didOpen` was sent.
     sent: Option<Rope>,
@@ -98,7 +69,7 @@ fn state(cx: &App) -> Option<Rc<RefCell<State>>> {
     cx.try_global::<Shared>().map(|s| s.0.clone())
 }
 
-pub fn register(lang: Lang, host: &mut ExtraHost, cx: &mut App) {
+pub fn register(lang: &'static Spec, host: &mut ExtraHost, cx: &mut App) {
     if !cx.has_global::<Shared>() {
         cx.set_global(Shared::default());
     }
@@ -107,27 +78,27 @@ pub fn register(lang: Lang, host: &mut ExtraHost, cx: &mut App) {
 }
 
 /// Each language extra handles only its own documents, so a disabled one stays silent.
-fn on_event(own: Lang, ev: &WorkspaceEvent, cx: &mut App) {
+fn on_event(own: &'static Spec, ev: &WorkspaceEvent, cx: &mut App) {
     let Some(st) = state(cx) else { return };
     match ev {
         WorkspaceEvent::ProjectOpened { root } => {
             let mut s = st.borrow_mut();
             s.generation = s.generation.wrapping_add(1);
             s.root = Some(root.clone());
-            s.servers.remove(server_name(own)); // dropping a client kills its process
-            s.crashes.remove(server_name(own));
+            s.servers.remove(own.server); // dropping a client kills its process
+            s.crashes.remove(own.server);
         }
         WorkspaceEvent::ProjectClosing => {
             let mut s = st.borrow_mut();
             s.generation = s.generation.wrapping_add(1);
-            s.servers.remove(server_name(own));
+            s.servers.remove(own.server);
         }
-        WorkspaceEvent::DocumentOpened(path) if lang_of(path) == Some(own) => {
+        WorkspaceEvent::DocumentOpened(path) if own.language_id(path).is_some() => {
             opened(path, own, cx);
         }
-        WorkspaceEvent::DocumentEdited { id, .. } if lang_of(id) == Some(own) => sync(id, cx),
-        WorkspaceEvent::DocumentSaved(path) if lang_of(path) == Some(own) => saved(path, cx),
-        WorkspaceEvent::DocumentClosed(path) if lang_of(path) == Some(own) => closed(path, cx),
+        WorkspaceEvent::DocumentEdited { id, .. } if own.language_id(id).is_some() => sync(id, cx),
+        WorkspaceEvent::DocumentSaved(path) if own.language_id(path).is_some() => saved(path, cx),
+        WorkspaceEvent::DocumentClosed(path) if own.language_id(path).is_some() => closed(path, cx),
         _ => {}
     }
 }
@@ -138,7 +109,7 @@ fn closed(path: &Path, cx: &App) {
     let Some(doc) = s.docs.remove(path).filter(|d| d.sent.is_some()) else {
         return;
     };
-    let server = s.servers.get(server_name(doc.lang));
+    let server = s.servers.get(doc.lang.server);
     if let Some(c) = server.and_then(|v| v.client.as_ref()) {
         let id = json!({"textDocument": {"uri": uri(path)}});
         c.notify("textDocument/didClose", &id);
@@ -152,14 +123,14 @@ fn saved(path: &Path, cx: &App) {
     let Some(doc) = s.docs.get(path).filter(|d| d.sent.is_some()) else {
         return;
     };
-    let server = s.servers.get(server_name(doc.lang));
+    let server = s.servers.get(doc.lang.server);
     if let Some(c) = server.and_then(|v| v.client.as_ref()) {
         let id = json!({"textDocument": {"uri": uri(path)}});
         c.notify("textDocument/didSave", &id);
     }
 }
 
-fn opened(path: &Path, lang: Lang, cx: &mut App) {
+fn opened(path: &Path, lang: &'static Spec, cx: &mut App) {
     editor::install(path, cx);
     let Some(st) = state(cx) else { return };
     let doc = Doc {
@@ -172,9 +143,9 @@ fn opened(path: &Path, lang: Lang, cx: &mut App) {
     sync(path, cx);
 }
 
-fn start(lang: Lang, cx: &mut App) {
+fn start(lang: &'static Spec, cx: &mut App) {
     let Some(st) = state(cx) else { return };
-    let name = server_name(lang);
+    let name = lang.server;
     let (root, generation) = {
         let mut s = st.borrow_mut();
         let Some(root) = s.root.clone() else { return };
@@ -185,7 +156,11 @@ fn start(lang: Lang, cx: &mut App) {
         (root, s.generation)
     };
     let dir = root.clone();
-    let launch = cx.background_spawn(async move { lsp::start(servers::command(name, &dir), name) });
+    let launch = cx.background_spawn(async move {
+        let mut command = servers::command(name, &dir);
+        command.args(lang.args);
+        lsp::start(command, name)
+    });
     cx.spawn(async move |cx| {
         let (client, incoming) = match launch.await {
             Ok(v) => v,
@@ -258,9 +233,9 @@ fn ready(client: &Arc<Client>, name: &'static str, generation: u64, cx: &mut App
 }
 
 /// The server did not start or went away: restart a few times, then say how to install it.
-fn failed(lang: Lang, generation: u64, cx: &mut App) {
+fn failed(lang: &'static Spec, generation: u64, cx: &mut App) {
     let Some(st) = state(cx) else { return };
-    let name = server_name(lang);
+    let name = lang.server;
     let again = {
         let mut s = st.borrow_mut();
         if s.generation != generation {
@@ -271,7 +246,7 @@ fn failed(lang: Lang, generation: u64, cx: &mut App) {
         let count = s.crashes.entry(name).or_default();
         *count = count.saturating_add(1);
         let again = was_ready && *count <= RESTARTS;
-        for d in s.docs.values_mut().filter(|d| d.lang == lang) {
+        for d in s.docs.values_mut().filter(|d| d.lang.id == lang.id) {
             d.sent = None;
         }
         if again {
@@ -294,16 +269,24 @@ fn failed(lang: Lang, generation: u64, cx: &mut App) {
 }
 
 /// Ask whether to install the server that is not running. Nothing is installed unasked.
-fn offer_install(lang: Lang, generation: u64, cx: &mut App) {
+fn offer_install(lang: &'static Spec, generation: u64, cx: &mut App) {
     let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
         return;
     };
-    let name = server_name(lang);
-    let (program, args) = install_command(lang);
-    let command = format!("{program} {}", args.join(" "));
+    let name = lang.server;
+    let command = lang
+        .install
+        .map(|(program, args)| format!("{program} {}", args.join(" ")));
     let can_run = task_host(cx).is_some();
     window
         .update(cx, |_, window, cx| {
+            let Some(command) = command else {
+                let text = format!(
+                    "{name} is not running: only highlighting. Install it with your package manager."
+                );
+                notify(window, cx, Level::Warn, text);
+                return;
+            };
             if !can_run {
                 let text = format!("{name} is not running. Install it with: {command}");
                 notify(window, cx, Level::Warn, text);
@@ -321,16 +304,18 @@ fn offer_install(lang: Lang, generation: u64, cx: &mut App) {
 }
 
 /// Run the install command in a task terminal; start the server when it succeeds.
-fn install(lang: Lang, generation: u64, window: &mut Window, cx: &mut App) {
+fn install(lang: &'static Spec, generation: u64, window: &mut Window, cx: &mut App) {
     let (Some(host), Some(st)) = (task_host(cx), state(cx)) else {
         return;
     };
     let Some(root) = st.borrow().root.clone() else {
         return;
     };
-    let (program, args) = install_command(lang);
+    let Some((program, args)) = lang.install else {
+        return;
+    };
     let spec = TaskSpec {
-        title: format!("Install {}", server_name(lang)),
+        title: format!("Install {}", lang.server),
         program: program.into(),
         args: args.iter().map(Into::into).collect(),
         // The project folder: rustup then picks the project's toolchain.
@@ -363,15 +348,15 @@ fn install(lang: Lang, generation: u64, window: &mut Window, cx: &mut App) {
 }
 
 /// Forget the failure and start again, unless the project changed meanwhile.
-fn retry(lang: Lang, generation: u64, cx: &mut App) {
+fn retry(lang: &'static Spec, generation: u64, cx: &mut App) {
     let Some(st) = state(cx) else { return };
     {
         let mut s = st.borrow_mut();
         if s.generation != generation {
             return;
         }
-        s.servers.remove(server_name(lang));
-        s.crashes.remove(server_name(lang));
+        s.servers.remove(lang.server);
+        s.crashes.remove(lang.server);
     }
     start(lang, cx);
     cx.refresh_windows();
@@ -381,7 +366,7 @@ fn retry(lang: Lang, generation: u64, cx: &mut App) {
 async fn read(
     client: &Client,
     incoming: &IncomingRx,
-    lang: Lang,
+    lang: &'static Spec,
     generation: u64,
     cx: &mut AsyncApp,
 ) {
@@ -398,7 +383,7 @@ async fn read(
     cx.update(|cx| failed(lang, generation, cx));
 }
 
-fn notification(lang: Lang, generation: u64, method: &str, params: &Value, cx: &mut App) {
+fn notification(lang: &'static Spec, generation: u64, method: &str, params: &Value, cx: &mut App) {
     let Some(st) = state(cx) else { return };
     if st.borrow().generation != generation {
         return;
@@ -406,12 +391,12 @@ fn notification(lang: Lang, generation: u64, method: &str, params: &Value, cx: &
     match method {
         "textDocument/publishDiagnostics" => diagnostics(params, cx),
         "$/progress" => {
-            if let Some(v) = st.borrow_mut().servers.get_mut(server_name(lang)) {
+            if let Some(v) = st.borrow_mut().servers.get_mut(lang.server) {
                 v.progress = progress(params, v.progress.take());
             }
             cx.refresh_windows();
         }
-        _ => log::trace!("{}: {method}", server_name(lang)),
+        _ => log::trace!("{}: {method}", lang.server),
     }
 }
 
@@ -476,14 +461,14 @@ pub fn sync_text(path: &Path, text: &Rope, cx: &App) -> Option<Arc<Client>> {
     let mut s = st.borrow_mut();
     let State { servers, docs, .. } = &mut *s;
     let doc = docs.get_mut(path)?;
-    let server = servers.get(server_name(doc.lang))?;
+    let server = servers.get(doc.lang.server)?;
     let client = server.client.clone().filter(|_| server.ready)?;
     if doc.sent.as_ref() == Some(text) {
         return Some(client);
     }
     doc.version = doc.version.saturating_add(1);
     if doc.sent.is_none() {
-        let item = json!({"uri": uri(path), "languageId": language_id(doc.lang),
+        let item = json!({"uri": uri(path), "languageId": doc.lang.language_id(path),
             "version": doc.version, "text": text.to_string()});
         client.notify("textDocument/didOpen", &json!({ "textDocument": item }));
     } else {
@@ -540,7 +525,7 @@ pub async fn value(rx: ReplyRx) -> Value {
 }
 
 /// Status item of one language, only while one of its files is active.
-struct Status(Lang);
+struct Status(&'static Spec);
 
 impl Render for Status {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -548,9 +533,9 @@ impl Render for Status {
         let own = ws
             .read(cx)
             .active_document()
-            .is_some_and(|d| lang_of(&d.path) == Some(self.0));
+            .is_some_and(|d| self.0.language_id(&d.path).is_some());
         let text = own.then(|| state(cx)).flatten().and_then(|st| {
-            let name = server_name(self.0);
+            let name = self.0.server;
             let s = st.try_borrow().ok()?;
             let server = s.servers.get(name)?;
             Some(match (server.failed, server.ready, &server.progress) {
@@ -567,16 +552,6 @@ impl Render for Status {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn install_commands() {
-        let line = |l| {
-            let (p, a) = install_command(l);
-            format!("{p} {}", a.join(" "))
-        };
-        assert_eq!(line(Lang::Rust), "rustup component add rust-analyzer");
-        assert_eq!(line(Lang::Go), "go install golang.org/x/tools/gopls@latest");
-    }
 
     #[test]
     fn progress_keeps_its_title_until_the_end() {

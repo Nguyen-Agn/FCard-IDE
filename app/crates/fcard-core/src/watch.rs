@@ -131,7 +131,7 @@ impl Workspace {
         for path in touched {
             self.recheck(path, window, cx);
         }
-        let settings_path = self.config_dir.join("settings.json");
+        let settings_path = self.config_dir.join("settings.toml");
         if changes
             .iter()
             .any(|c| path_of(c) == Some(settings_path.as_path()))
