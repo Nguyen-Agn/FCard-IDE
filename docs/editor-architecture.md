@@ -314,7 +314,7 @@ phím ─► Editor (gpui-component) sửa Rope
    - kết quả: dòng 0 (thường là `package ...;`) và vùng `a..=b` hiện, phần còn lại ẩn;
    - placeholder của fold hiện `⋯ 42 lines`.
 4. **Giữ đúng khi sửa**: sau mỗi `DocumentEdited`, `focus` map vùng `a..=b` qua các thay đổi (`logic::focus::map_lines`). Lõi so fold hiện có của editor với fold mong muốn; khác thì đặt lại. Việc này xử lý cả ba trường hợp đã thấy trong mã [V5]: auto-import chèn ở đầu tệp, sửa ở dòng chữ ký hoặc dòng `}`, và highlighter thay candidate.
-5. **Nhận diện lại**: khi `OutlineChanged`, chọn symbol trùng vùng đã map nhiều nhất (`logic::focus::reidentify`). Đổi tên hàm vẫn giữ được focus.
+5. **Nhận diện lại**: khi `OutlineChanged`, chọn hàm đang chứa con trỏ; nếu con trỏ không ở trong hàm nào (Javadoc, hoặc đang focus cả class) thì chọn symbol trùng vùng đã map nhiều nhất (`logic::focus::reidentify`), miễn là nó không che mất con trỏ; không có thì giữ nguyên vùng. Đổi tên hàm vẫn giữ được focus, mã gõ dở không làm màn hình nhảy đi.
 6. **Luật "con trỏ ra ngoài thì theo"**: nếu con trỏ rơi ra ngoài vùng (Ctrl+F nhảy tới chỗ khác, undo, đi tới định nghĩa trong cùng tệp), focus chuyển sang symbol chứa con trỏ; không có symbol thì chuyển sang xem cả tệp. Một luật thay cho nhiều trường hợp riêng.
 7. **Banner** (trên editor, chỉ khi focus): `⚠ 2 errors outside this function` (bấm để nhảy) và `+1 import` (thay đổi ngoài vùng từ lần focus này).
 8. **Thoát**: Esc hoặc lệnh Focus/File → bỏ fold, cuộn tới hàm.

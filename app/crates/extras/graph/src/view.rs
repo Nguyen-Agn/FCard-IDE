@@ -21,7 +21,7 @@ use gpui_kit::{
     AnyElement, App, Bounds, Context, Entity, FocusHandle, Global, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     PathBuilder, Pixels, Point, Render, ScrollEvent, SharedString, Styled as _, Subscription,
-    Window,
+    TransformationMatrix, Window,
     base::input::DiagnosticSeverity,
     canvas,
     component::{
@@ -601,13 +601,25 @@ fn kind_color(kind: NodeKind, pal: &GraphPalette) -> Hsla {
     }
 }
 
+fn kind_icon(kind: NodeKind) -> &'static str {
+    match kind {
+        NodeKind::Class => "icons/box.svg",
+        NodeKind::Interface => "icons/plug.svg",
+        NodeKind::Enum | NodeKind::Record => "icons/list.svg",
+        NodeKind::Markdown | NodeKind::Text => "icons/file-text.svg",
+        NodeKind::Field => "icons/variable.svg",
+        NodeKind::Method => "icons/square-function.svg",
+        NodeKind::Folder => "icons/folder.svg",
+        NodeKind::Other => "icons/file.svg",
+    }
+}
+
 /// Everything the canvas paints, captured at render.
 struct Scene {
     pos: Vec<(f32, f32)>,
     radii: Vec<f32>,
     colors: Vec<Hsla>,
-    /// Fields are rings, methods (and everything else) solid dots.
-    rings: Vec<bool>,
+    icons: Vec<&'static str>,
     edges: Vec<(usize, usize)>,
     /// Per edge: a "holds" edge (folder/file/type/member), drawn faint; uses and links stand out.
     tree: Vec<bool>,
@@ -689,7 +701,7 @@ impl Scene {
         }
     }
 
-    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
         let center = xy(bounds.center());
         let at = |i: usize| {
             let (x, y) = self.cam.to_screen(center, *self.pos.get(i)?);
@@ -749,15 +761,16 @@ impl Scene {
             }
             let faded = dim && !self.lit.contains(&i);
             let color = if faded { color.opacity(0.25) } else { color };
-            if self.rings.get(i) == Some(&true) {
-                let b = Bounds::centered_at(p, size(px(r * 2.), px(r * 2.)));
-                let ring = fill(b, gpui_kit::transparent_black())
-                    .corner_radii(px(r))
-                    .border_widths(px(1.5))
-                    .border_color(color);
-                window.paint_quad(ring);
-            } else {
-                dot(window, p, r, color);
+            match self.icons.get(i) {
+                // Too small to read when zoomed far out: a plain dot.
+                Some(&icon) if r >= 4. => {
+                    let side = px(r * 2.6);
+                    let b = Bounds::centered_at(p, size(side, side));
+                    let turn = TransformationMatrix::default();
+                    // A missing asset leaves the node blank; the label still shows.
+                    window.paint_svg(b, icon.into(), None, turn, color, cx).ok();
+                }
+                _ => dot(window, p, r, color),
             }
             if self.bad.get(i) == Some(&true) {
                 let off = r * 0.75;
@@ -784,12 +797,7 @@ impl GraphView {
                 .iter()
                 .map(|n| kind_color(n.kind, &pal))
                 .collect(),
-            rings: self
-                .shown
-                .nodes
-                .iter()
-                .map(|n| n.kind == NodeKind::Field)
-                .collect(),
+            icons: self.shown.nodes.iter().map(|n| kind_icon(n.kind)).collect(),
             edges: self.shown.edges.clone(),
             arrows: self.shown.arrows.iter().copied().collect(),
             bad: self.bad(),
@@ -929,21 +937,22 @@ fn legend(cx: &App) -> AnyElement {
     let pal = graph_palette(cx);
     let theme = cx.theme();
     let swatch = || div().flex_none().size(px(8.)).rounded_full();
+    let icon = |kind, c: Hsla| {
+        Icon::default()
+            .path(kind_icon(kind))
+            .xsmall()
+            .text_color(c)
+            .into_any_element()
+    };
     let line = |c: Hsla| div().flex_none().w(px(12.)).h(px(2.)).bg(c);
     let rows: [(AnyElement, &str); 12] = [
-        (swatch().bg(pal.class).into_any_element(), "Class"),
-        (swatch().bg(pal.interface).into_any_element(), "Interface"),
-        (swatch().bg(pal.enum_).into_any_element(), "Enum, record"),
-        (swatch().bg(pal.note).into_any_element(), "Note"),
-        (swatch().bg(pal.member).into_any_element(), "Method"),
-        (
-            swatch()
-                .border_1()
-                .border_color(pal.member)
-                .into_any_element(),
-            "Field",
-        ),
-        (swatch().bg(pal.dir).into_any_element(), "Folder, file"),
+        (icon(NodeKind::Class, pal.class), "Class"),
+        (icon(NodeKind::Interface, pal.interface), "Interface"),
+        (icon(NodeKind::Enum, pal.enum_), "Enum, record"),
+        (icon(NodeKind::Markdown, pal.note), "Note"),
+        (icon(NodeKind::Method, pal.member), "Method"),
+        (icon(NodeKind::Field, pal.member), "Field"),
+        (icon(NodeKind::Folder, pal.dir), "Folder, file"),
         (swatch().bg(theme.danger).into_any_element(), "Has errors"),
         (line(pal.edge.opacity(0.45)).into_any_element(), "Contains"),
         (line(pal.edge).into_any_element(), "Uses, links"),
@@ -998,7 +1007,7 @@ impl Render for GraphView {
         let cell = self.bounds.clone();
         let painter = canvas(
             move |b, _, _| cell.set(b),
-            move |b, (), window, _| scene.paint(b, window),
+            move |b, (), window, cx| scene.paint(b, window, cx),
         )
         .absolute()
         .size_full();

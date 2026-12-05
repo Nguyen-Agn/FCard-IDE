@@ -4,12 +4,17 @@ use std::path::{Path, PathBuf};
 
 use fcard_core::{Highlight, Location, ROW_REM, Workspace, WorkspaceEvent, fade};
 use fcard_io::fs;
+use fcard_logic::focus::method_stub;
 use fcard_logic::markdown::{self, Heading};
-use fcard_logic::outline::{Member, SymbolKind, SymbolPath, TypeView, uses_identifier};
+use fcard_logic::outline::{Member, Symbol, SymbolKind, SymbolPath, TypeView, uses_identifier};
 use gpui_kit::{
     App, Context, Entity, Global, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    component::{ActiveTheme as _, Icon, h_flex, v_flex},
+    component::{
+        ActiveTheme as _, Icon, h_flex,
+        menu::{ContextMenuExt as _, PopupMenuItem},
+        v_flex,
+    },
     div,
     prelude::*,
     px, rems,
@@ -31,6 +36,8 @@ pub struct PanelView {
     pub(crate) focused: Option<SymbolPath>,
     /// (class name, file) for each used class that exists as a file.
     pub(crate) links: Vec<(String, PathBuf)>,
+    /// Types of this file linked to the shown one: the enclosing type and those it uses.
+    pub(crate) local: Vec<(String, SymbolPath)>,
     files: Vec<PathBuf>,
     indexed: bool,
     /// Headings of the active markdown file (empty for other files).
@@ -64,6 +71,7 @@ impl PanelView {
             used: Vec::new(),
             focused: None,
             links: Vec::new(),
+            local: Vec::new(),
             files: Vec::new(),
             indexed: false,
             headings: Vec::new(),
@@ -145,6 +153,11 @@ impl PanelView {
                     .collect();
             }
         }
+        let local = view.as_ref().map_or_else(Vec::new, |v| {
+            let outline = self.path.as_ref().and_then(|p| ws.outline(p));
+            outline.map_or_else(Vec::new, |o| local_types(&o.symbols, v))
+        });
+        self.local = local;
         self.refresh_headings(cx);
         self.links = self.links_of(view.as_ref());
         self.focused = focused.map(|m| m.path);
@@ -330,6 +343,16 @@ fn member_row(m: &Member, focused: bool, used: bool, ink: Ink) -> gpui_kit::Div 
         )
 }
 
+/// `icon name`: a USES row.
+fn link_row(icon: &'static str, name: &str, color: Hsla) -> gpui_kit::Div {
+    h_flex()
+        .h(rems(ROW_REM))
+        .px_1p5()
+        .gap_1()
+        .child(Icon::default().path(icon).size(px(13.)).text_color(color))
+        .child(SharedString::from(name.to_owned()))
+}
+
 /// `FIELDS  2`: a small muted group title.
 fn section(title: &str, count: usize, muted: Hsla) -> gpui_kit::Div {
     div()
@@ -365,7 +388,7 @@ impl Render for PanelView {
                 .into_iter()
                 .map(|(id, row)| fade(id, row, hover(false), window, cx))
                 .collect();
-            return body.children(rows);
+            return body.children(rows).into_any_element();
         };
         let ink = Ink {
             fg: theme.foreground,
@@ -383,36 +406,49 @@ impl Render for PanelView {
             lit(methods, window, cx),
             lit(links, window, cx),
         );
-        let (n_fields, n_methods, n_links) = (tv.fields.len(), tv.methods.len(), self.links.len());
+        let n_links = self.local.len() + self.links.len();
+        let (n_fields, n_methods) = (tv.fields.len(), tv.methods.len());
         let name = tv.name.clone();
-        body.child(
-            h_flex()
-                .px_1p5()
-                .gap_1()
-                .font_weight(gpui_kit::FontWeight::BOLD)
-                .child(
-                    Icon::default()
-                        .path("icons/box.svg")
-                        .size(px(14.))
-                        .text_color(accent),
-                )
-                .child(name),
-        )
-        .when(n_fields > 0, |d| {
-            d.child(rule())
-                .child(section("FIELDS", n_fields, ink.muted))
-                .children(fields)
+        let me = cx.entity();
+        let body = body
+            .child(
+                h_flex()
+                    .px_1p5()
+                    .gap_1()
+                    .font_weight(gpui_kit::FontWeight::BOLD)
+                    .child(
+                        Icon::default()
+                            .path("icons/box.svg")
+                            .size(px(14.))
+                            .text_color(accent),
+                    )
+                    .child(name),
+            )
+            .when(n_fields > 0, |d| {
+                d.child(rule())
+                    .child(section("FIELDS", n_fields, ink.muted))
+                    .children(fields)
+            })
+            .when(n_methods > 0, |d| {
+                d.child(rule())
+                    .child(section("METHODS", n_methods, ink.muted))
+                    .children(methods)
+            })
+            .when(n_links > 0, |d| {
+                d.child(rule())
+                    .child(section("USES", n_links, ink.muted))
+                    .children(links)
+            });
+        // Right click: quick actions that keep the function focus.
+        body.context_menu(move |menu, _, _| {
+            let me = me.clone();
+            menu.item(
+                PopupMenuItem::new("New Method").on_click(move |_, window, cx| {
+                    me.update(cx, |v, cx| v.new_method(window, cx));
+                }),
+            )
         })
-        .when(n_methods > 0, |d| {
-            d.child(rule())
-                .child(section("METHODS", n_methods, ink.muted))
-                .children(methods)
-        })
-        .when(n_links > 0, |d| {
-            d.child(rule())
-                .child(section("USES", n_links, ink.muted))
-                .children(links)
-        })
+        .into_any_element()
     }
 }
 
@@ -450,13 +486,8 @@ impl PanelView {
             .enumerate()
             .map(|(i, (name, file))| {
                 let (file, ws) = (file.clone(), ws.clone());
-                let row = div()
+                let row = link_row("icons/file-code.svg", name, ink.muted)
                     .id(1000 + i)
-                    .h(rems(ROW_REM))
-                    .flex()
-                    .items_center()
-                    .px_1p5()
-                    .child(name.clone())
                     .on_click(move |_, window, cx| {
                         let f = file.clone();
                         ws.update(cx, |ws, cx| ws.open_path(f, window, cx));
@@ -464,6 +495,77 @@ impl PanelView {
                 (1000 + i, row, false)
             })
             .collect();
-        [fields, methods, links]
+        let local = self.local.iter().enumerate().map(|(i, (name, sym))| {
+            let (path, sym, ws) = (self.path.clone(), sym.clone(), ws.clone());
+            let row = link_row("icons/box.svg", name, ink.muted)
+                .id(1500 + i)
+                .on_click(move |_, window, cx| {
+                    open_member(&ws, path.clone(), sym.clone(), window, cx);
+                });
+            (1500 + i, row, false)
+        });
+        [fields, methods, local.chain(links).collect()]
     }
+
+    /// Add an empty method to the shown type and focus it, name selected.
+    pub(crate) fn new_method(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(path), Some(tv)) = (self.path.clone(), &self.view) else {
+            return;
+        };
+        let mut sym = tv.path.clone();
+        let is_static = tv.methods.iter().any(|m| m.is_static);
+        self.ws.update(cx, |ws, cx| {
+            let Some(text) = ws.text(&path, cx) else {
+                return;
+            };
+            // A stale outline has wrong offsets: do nothing until the parse catches up.
+            let fresh = ws
+                .outline(&path)
+                .filter(|o| ws.document(&path).is_some_and(|d| d.version == o.version));
+            let Some(stub) = fresh
+                .and_then(|o| o.find(&sym))
+                .and_then(|class| method_stub(&text, class, is_static))
+            else {
+                return;
+            };
+            let Some(editor) = ws.document(&path).map(|d| d.editor().clone()) else {
+                return;
+            };
+            editor.update(cx, |s, cx| {
+                s.set_selected_range(stub.at..stub.at, cx);
+                s.insert(stub.text, window, cx);
+                s.focus(window, cx);
+                s.set_selected_range(stub.name, cx);
+            });
+            sym.push(stub.key);
+            // Deferred: the edit must bump the document version first, or the old outline
+            // still looks current and the focus misses the new method.
+            cx.defer_in(window, move |ws, window, cx| {
+                ws.open_symbol(path, sym, window, cx);
+            });
+        });
+    }
+}
+
+/// The type enclosing `view` and the types of this file it refers to.
+fn local_types(symbols: &[Symbol], view: &TypeView) -> Vec<(String, SymbolPath)> {
+    fn walk(
+        level: &[Symbol],
+        at: &mut SymbolPath,
+        view: &TypeView,
+        out: &mut Vec<(String, SymbolPath)>,
+    ) {
+        for s in level.iter().filter(|s| s.kind.is_type()) {
+            at.push(s.key.clone());
+            let outer = at.len() + 1 == view.path.len() && view.path.starts_with(at);
+            if *at != view.path && (outer || view.uses.contains(&s.name)) {
+                out.push((s.name.clone(), at.clone()));
+            }
+            walk(&s.children, at, view, out);
+            at.pop();
+        }
+    }
+    let mut out = Vec::new();
+    walk(symbols, &mut Vec::new(), view, &mut out);
+    out
 }

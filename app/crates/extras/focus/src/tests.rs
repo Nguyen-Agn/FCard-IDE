@@ -318,6 +318,77 @@ fn caret_jump_to_another_method_retargets_but_not_after_the_brace(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn half_typed_brace_never_moves_focus_to_another_class(cx: &mut TestAppContext) {
+    let src = "class A {
+    static void get() {
+        int a = 0;
+    }
+}
+class B {
+    void longer() {
+        int b = 0;
+        b++;
+        b++;
+        b++;
+    }
+}
+";
+    let f = start(cx, src, false, None);
+    f.open_symbol(cx, &["A", "get()"]);
+    // A stray `{` in the signature stretches `get` over the rest of the file.
+    let at = src.find("void get").expect("get");
+    f.edit(cx, |s, w, cx| {
+        s.set_selected_range(at..at, cx);
+        s.insert("{", w, cx);
+    });
+    f.edit(cx, |s, w, cx| {
+        s.set_selected_range(at..at + 1, cx);
+        s.insert("", w, cx);
+    });
+    assert_eq!(f.name(cx).as_deref(), Some("get"));
+    assert_eq!(f.visible(cx), Some(1..=3));
+}
+
+#[gpui_kit::test]
+fn unfolding_by_hand_during_focus_is_undone(cx: &mut TestAppContext) {
+    let f = start(cx, SRC, false, None);
+    f.open_symbol(cx, &DEPOSIT);
+    let hidden = f.hidden(cx, 22);
+    // What a click on the `>` of line 0 does.
+    f.edit(cx, |s, w, cx| {
+        s.set_folding(false, w, cx);
+        s.set_folding(true, w, cx);
+        cx.notify();
+    });
+    assert_eq!(f.hidden(cx, 22), hidden);
+}
+
+#[gpui_kit::test]
+fn a_method_added_while_focused_takes_the_focus(cx: &mut TestAppContext) {
+    let f = start(cx, SRC, false, None);
+    f.open_symbol(cx, &DEPOSIT);
+    let at = SRC.rfind('}').expect("brace");
+    // The panel's "New Method": insert, open the symbol while the outline is stale, select.
+    let editor = f.editor(cx);
+    let path = f.path.clone();
+    f.ws_do(cx, |_, w, cx| {
+        editor.update(cx, |s, cx| {
+            s.set_selected_range(at..at, cx);
+            s.insert("\n    void added() {\n    }\n", w, cx);
+            let name = at + "\n    void ".len();
+            s.set_selected_range(name..name + "added".len(), cx);
+        });
+        let sym = vec!["Account".to_owned(), "added()".to_owned()];
+        cx.defer_in(w, move |ws, w, cx| ws.open_symbol(path, sym, w, cx));
+    });
+    f.frame(cx);
+    settle(cx);
+    assert_eq!(f.name(cx).as_deref(), Some("added"));
+    assert_eq!(f.visible(cx), Some(23..=24));
+    assert!(f.hidden(cx, 26).contains(&9));
+}
+
+#[gpui_kit::test]
 fn toggle_and_exit_with_keys(cx: &mut TestAppContext) {
     let f = start(cx, SRC, false, None);
     f.goto(cx, 9, 0);

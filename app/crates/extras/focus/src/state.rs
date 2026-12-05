@@ -106,6 +106,28 @@ fn is_type(kind: SymbolKind) -> bool {
     )
 }
 
+/// The member to show after a re-parse. The caret decides: half-typed code can stretch a member
+/// over its neighbours, so line overlap alone may pick a member the user is not in.
+fn retarget(ws: &Workspace, path: &Path, kind: SymbolKind, cx: &App) -> Option<SymbolPath> {
+    let outline = fresh(ws, path)?;
+    let editor = ws.document(path)?.editor().read(cx);
+    if !is_type(kind)
+        && let Some((p, s)) = outline.at(editor.cursor())
+        && !is_type(s.kind)
+    {
+        return Some(p);
+    }
+    // Caret in the javadoc, or a focused type: match by lines, but never hide the caret.
+    let found = reidentify(outline, &ws.visible_lines(path)?, kind)?;
+    let sym = outline.find(&found)?;
+    if is_type(sym.kind) != is_type(kind) {
+        return None; // a method never turns into its class mid-typing
+    }
+    let span = member_span(&ws.text(path, cx)?, sym);
+    let line = editor.cursor_position().line;
+    (line == 0 || span.contains(&line)).then_some(found)
+}
+
 /// Is this edit outside `range`? An insertion (`removed == 0`) at `start` goes before that line.
 fn outside(range: &Range, e: &LineEdit) -> bool {
     let (first, last) = (*range.start(), *range.end());
@@ -277,16 +299,12 @@ impl State {
         }
         if let Some(e) = self.entries.get(path) {
             let (kind, outside) = (e.kind, e.outside);
-            let found = ws
-                .visible_lines(path)
-                .and_then(|r| fresh(ws, path).and_then(|o| reidentify(o, &r, kind)));
-            return match found {
-                Some(sym) => {
-                    self.carry = outside;
-                    self.focus(ws, (path, sym), window, cx);
-                }
-                None => self.unfocus(ws, path, window, cx),
-            };
+            // No match keeps the current range: half-typed code must not move the view.
+            if let Some(sym) = retarget(ws, path, kind, cx) {
+                self.carry = outside;
+                self.focus(ws, (path, sym), window, cx);
+            }
+            return;
         }
         let key = path.to_string_lossy().into_owned();
         if let Some(sym) = self.remembered.get(&key).cloned() {

@@ -271,3 +271,33 @@ fn clicked_method_stays_highlighted(cx: &mut TestAppContext) {
     settle(cx);
     p.read_with(cx, |v, _| assert_eq!(v.focused, Some(deposit)));
 }
+
+#[gpui_kit::test]
+fn nested_types_link_both_ways_and_new_method_is_added(cx: &mut TestAppContext) {
+    let src =
+        "public class A {\n    static B b;\n\n    static class B {\n        int x;\n    }\n}\n";
+    let f = start(cx, Settings::default(), &[("A.java", src)]);
+    let path = open(&f, cx, "A.java");
+    let p = panel(cx);
+    let local = |cx: &mut TestAppContext| cx.read(|cx| p.read(cx).local.clone());
+    assert_eq!(
+        local(cx),
+        [("B".to_owned(), vec!["A".to_owned(), "B".to_owned()])]
+    );
+    cursor_line(&f, cx, &path, 4);
+    assert_eq!(local(cx), [("A".to_owned(), vec!["A".to_owned()])]);
+
+    cx.update_window(f.window, |_, window, cx| {
+        p.update(cx, |v, cx| v.new_method(window, cx));
+    })
+    .expect("window");
+    settle(cx);
+    cx.update_window(f.window, |_, window, cx| window.input("go", cx))
+        .expect("window");
+    settle(cx);
+    let text = cx.read(|cx| f.ws.read(cx).text(&path, cx).expect("text"));
+    assert!(
+        text.contains("        int x;\n\n        void go() {\n        }\n    }\n}\n"),
+        "{text}"
+    );
+}

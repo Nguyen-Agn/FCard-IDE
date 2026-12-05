@@ -285,6 +285,7 @@ impl Workspace {
         );
         let repaint = cx.observe_in(&state, window, |ws, editor, window, cx| {
             ws.cursor_moved(&editor, window, cx);
+            ws.keep_folds(&editor, cx);
             cx.notify();
         });
         self.docs.push(Document {

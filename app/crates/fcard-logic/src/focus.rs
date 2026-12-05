@@ -20,6 +20,59 @@ pub fn member_span(text: &str, sym: &Symbol) -> RangeInclusive<u32> {
     start..=last
 }
 
+/// A new method to insert before the closing `}` of a type.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Stub {
+    /// Byte offset to insert `text` at.
+    pub at: usize,
+    pub text: String,
+    /// Bytes of the method name once inserted, to select it.
+    pub name: std::ops::Range<usize>,
+    /// Outline key of the new method.
+    pub key: String,
+}
+
+/// `class` is the type's symbol; `None` when its `}` is not there yet.
+pub fn method_stub(source: &str, class: &Symbol, is_static: bool) -> Option<Stub> {
+    let close = class.range.end.checked_sub(1)?;
+    if !source.get(close..)?.starts_with('}') {
+        return None;
+    }
+    let before = source.get(..close)?;
+    let line = before.rfind('\n').map_or(0, |i| i + 1);
+    let head = source.get(line..close)?;
+    let pad: String = head.chars().take_while(|c| c.is_whitespace()).collect();
+    // `}` alone on its line: insert above it. Otherwise (`class A {}`) break the line first.
+    let alone = head.trim().is_empty();
+    let (at, lead) = if alone { (line, "\n") } else { (close, "\n\n") };
+    let mut name = "newMethod".to_owned();
+    let mut n = 1;
+    while class.children.iter().any(|c| c.name == name) {
+        n += 1;
+        name = format!("newMethod{n}");
+    }
+    let interface = class.kind == SymbolKind::Interface;
+    let word = if is_static && !interface {
+        "static "
+    } else {
+        ""
+    };
+    let body = if interface {
+        ";".to_owned()
+    } else {
+        format!(" {{\n{pad}    }}")
+    };
+    let open = format!("{lead}{pad}    {word}void ");
+    let start = at + open.len();
+    let tail = if alone { String::new() } else { pad.clone() };
+    Some(Stub {
+        at,
+        name: start..start + name.len(),
+        key: format!("{name}()"),
+        text: format!("{open}{name}(){body}\n{tail}"),
+    })
+}
+
 /// One edit, in lines: lines `start..start+removed` were replaced by `inserted` lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LineEdit {
@@ -165,6 +218,32 @@ mod tests {
         // no same-kind match: falls back to the best overlap of any kind
         let got = reidentify(&o2, &(3..=3), SymbolKind::Method);
         assert_eq!(got, Some(vec!["A".to_owned(), "x".to_owned()]));
+    }
+
+    #[test]
+    fn stub_adds_a_parsable_method() {
+        for src in [
+            "class A {\n    void newMethod() {\n    }\n}\n",
+            "class A {}",
+            "class O {\n    static class A {\n    }\n}\n",
+        ] {
+            let o = java::outline(src, 0);
+            let path: &[String] = &if src.starts_with("class O") {
+                vec!["O".into(), "A".into()]
+            } else {
+                vec!["A".into()]
+            };
+            let stub = method_stub(src, o.find(path).unwrap(), true).unwrap();
+            let mut out = src.to_owned();
+            out.insert_str(stub.at, &stub.text);
+            assert_eq!(
+                format!("{}()", out.get(stub.name.clone()).unwrap()),
+                stub.key
+            );
+            let mut p = path.to_vec();
+            p.push(stub.key);
+            assert!(java::outline(&out, 1).find(&p).is_some(), "{out}");
+        }
     }
 
     #[test]
