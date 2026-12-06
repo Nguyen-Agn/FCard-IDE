@@ -17,10 +17,16 @@ pub(crate) fn parse(text: &str) -> Option<Tree> {
 /// Classes/interfaces/enums/records (nested too), methods, constructors, fields (one per declarator), enum constants.
 pub fn outline(text: &str, version: u64) -> Outline {
     let mut symbols = Vec::new();
+    let mut has_errors = false;
     if let Some(tree) = parse(text) {
+        has_errors = tree.root_node().has_error();
         collect(tree.root_node(), text, 0, &mut symbols);
     }
-    Outline { symbols, version }
+    Outline {
+        symbols,
+        version,
+        has_errors,
+    }
 }
 
 /// Simple type names referenced inside the type at `path`, deduped, sorted, without the type itself.

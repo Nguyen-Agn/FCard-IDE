@@ -16,7 +16,7 @@ use fcard_logic::{
     outline::{Outline, SymbolKind, SymbolPath},
 };
 use gpui_kit::{
-    App, Context, Focusable as _, Global, SharedString, Subscription, Window,
+    App, ClipboardItem, Context, Focusable as _, Global, SharedString, Subscription, Window,
     base::input::DiagnosticSeverity, component::input::RopeExt as _,
 };
 
@@ -109,7 +109,9 @@ fn is_type(kind: SymbolKind) -> bool {
 /// The member to show after a re-parse. The caret decides: half-typed code can stretch a member
 /// over its neighbours, so line overlap alone may pick a member the user is not in.
 fn retarget(ws: &Workspace, path: &Path, kind: SymbolKind, cx: &App) -> Option<SymbolPath> {
-    let outline = fresh(ws, path)?;
+    // Broken parse: spans are guesses that flicker per keystroke; edits already move the range.
+    // shortcut: a file with a lasting syntax error never re-targets (rename, new javadoc) until fixed.
+    let outline = fresh(ws, path).filter(|o| !o.has_errors)?;
     let editor = ws.document(path)?.editor().read(cx);
     if !is_type(kind)
         && let Some((p, s)) = outline.at(editor.cursor())
@@ -410,11 +412,21 @@ impl State {
                 st.unfocus(ws, &p, window, cx);
             });
         });
+        let p = path.to_path_buf();
+        // The whole file, hidden lines too: no need to leave the focus for Ctrl+A, Ctrl+C.
+        let copy: BannerAction = Rc::new(move |_, cx| {
+            if let Some(text) = Workspace::global(cx).read(cx).text(&p, cx) {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+        });
         let banner = Banner {
             icon: "icons/eye-off.svg",
             text: SharedString::from(text),
             tooltip: SharedString::from(tooltip),
-            actions: vec![("Show file".into(), "icons/eye.svg", show)],
+            actions: vec![
+                ("Show file".into(), "icons/eye.svg", show),
+                ("Copy file".into(), "icons/copy.svg", copy),
+            ],
         };
         ws.set_banner(path, Some(banner), cx);
     }

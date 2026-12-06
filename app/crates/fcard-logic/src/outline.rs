@@ -51,6 +51,8 @@ pub struct Outline {
     pub symbols: Vec<Symbol>,
     /// Document version this outline was parsed from.
     pub version: u64,
+    /// The parse hit syntax errors (half-typed code): symbol ranges may swallow their neighbours.
+    pub has_errors: bool,
 }
 
 pub type SymbolPath = Vec<String>;
@@ -202,6 +204,7 @@ mod tests {
         Outline {
             symbols: vec![acc],
             version: 3,
+            has_errors: false,
         }
     }
 

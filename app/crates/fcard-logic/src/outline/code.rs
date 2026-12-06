@@ -35,11 +35,17 @@ fn parse(lang: Lang, text: &str) -> Option<Tree> {
 
 pub fn outline(lang: Lang, text: &str, version: u64) -> Outline {
     let mut symbols = Vec::new();
+    let mut has_errors = false;
     if let Some(tree) = parse(lang, text) {
+        has_errors = tree.root_node().has_error();
         collect(lang, tree.root_node(), text, 0, &mut symbols);
     }
     unique_keys(&mut symbols);
-    Outline { symbols, version }
+    Outline {
+        symbols,
+        version,
+        has_errors,
+    }
 }
 
 /// Two `impl X` blocks or `#[cfg]` twins share a key; number the later ones.

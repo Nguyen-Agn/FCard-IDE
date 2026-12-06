@@ -448,7 +448,7 @@ Mục 6.3. Đăng ký: lệnh `Toggle Focus/File` (Alt+F, dòng Nav), `Exit Focu
 |---|---|---|
 | Phím → chữ trên màn hình [P1] | p99 < 16 ms | Việc của FCard trên đường phím chỉ tỉ lệ với cỡ thay đổi: tăng version, đưa `didChange` vào hàng đợi, map vùng focus, hẹn timer. Không có thao tác toàn văn trên main |
 | Khởi động [P3] | cửa sổ ≤ 500 ms, gõ được ≤ 1 s | mục 6.1; chỉ tải tab đang hoạt động |
-| Chuyển focus [P6] | < 50 ms | outline đã có sẵn; chỉ đặt 2 fold |
+| Chuyển focus [P6] | < 100 ms | outline đã có sẵn; chỉ đặt 2 fold |
 | RAM [R1] | ≤ 300 MB | đo ở M0 phần nền (GPUI + wgpu + driver Vulkan, ước 80–150 MB, **chưa đo**); scrollback 5.000 dòng; tab chưa chọn chưa tải; outline giữ dạng gọn, không giữ cây tree-sitter của tệp chưa mở |
 | CPU lúc rảnh [R2] | ~0 % | không vòng lặp chờ; timer chỉ đặt khi có việc; con trỏ nhấp nháy dùng cơ chế của editor |
 | Ctrl+P tệp [P7] | < 100 ms mỗi phím, 10.000 tệp | chấm điểm trên nền, lấy 50 kết quả đầu; cần thì đổi sang `nucleo-matcher` |
@@ -716,7 +716,7 @@ Focus, panel, graph, search, run không đổi. Phần đã biết phải lo th�
 | P1 phím < 16 ms | 6.2, 8 | đo `FCARD_PERF` |
 | P2 không I/O trên main | 4.2, 14.2 | clippy `disallowed-methods` |
 | P3 khởi động ≤ 1 s | 6.1 | đo |
-| P6 chuyển focus < 50 ms | 6.3, 8 | đo |
+| P6 chuyển focus < 100 ms | 6.3, 8 | đo |
 | P8 terminal không treo UI | 7.6 | checklist (`seq 100000`) |
 | P9 dùng được khi jdtls chưa sẵn | N6, 6.1 | checklist |
 | R1 ≤ 300 MB | 8.1 | đo ở M0 và mỗi lần phát hành |

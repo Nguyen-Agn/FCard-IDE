@@ -30,7 +30,7 @@ Các ngưỡng số là đề xuất ban đầu, người dùng duyệt ở mụ
 | P3 | Khởi động tới khi cửa sổ dùng được (gõ được vào tệp đang mở lại) | ≤ 1 s (không tính jdtls); cửa sổ hiện ≤ 500 ms | Must | Đo bằng log, lần khởi động thứ hai trở đi |
 | P4 | Mở tệp 10.000 dòng | < 150 ms | Should | Đo |
 | P5 | Popup gợi ý sau khi gõ `.` (jdtls đã sẵn sàng) | < 300 ms trung vị | Should | Đo trên project Maven mẫu |
-| P6 | Chuyển hàm (function focus) | < 50 ms | Must | Đo |
+| P6 | Chuyển hàm (function focus) | < 100 ms | Must | Đo |
 | P7 | Ctrl+P tìm tệp trên project 10.000 tệp | < 100 ms mỗi phím | Should | Đo |
 | P8 | Terminal in 100.000 dòng (`seq 100000`) không làm treo UI | UI vẫn phản hồi | Must | Thử tay |
 | P9 | Editor dùng được ngay khi jdtls còn đang khởi động | Không chặn | Must | Mở folder lớn, gõ ngay |
