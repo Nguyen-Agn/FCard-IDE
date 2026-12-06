@@ -234,7 +234,7 @@ pub struct ExtraHost {
     pub(crate) handlers: Vec<EventHandler>,
     pub(crate) providers: Vec<Arc<dyn StructureProvider>>,
     pub(crate) left: Vec<(&'static str, &'static str, ViewBuilder)>,
-    pub(crate) tabs: Vec<(&'static str, ViewBuilder)>,
+    pub(crate) tabs: Vec<(&'static str, &'static str, ViewBuilder)>,
     /// Default sections the extras read, written out when settings.toml is first opened.
     pub(crate) defaults: serde_json::Map<String, serde_json::Value>,
 }
@@ -286,12 +286,14 @@ impl ExtraHost {
 
     /// A tab of the extra's own before the document tabs in `Center` (e.g. the global graph);
     /// hidden until [`Workspace::show_extra_tab`](crate::Workspace::show_extra_tab). One per app.
+    /// Drawn as `icon` (`icons/<name>.svg`) with `title` as its tooltip.
     pub fn center_tab(
         &mut self,
         title: &'static str,
+        icon: &'static str,
         build: impl FnOnce(&mut Window, &mut App) -> AnyView + 'static,
     ) {
-        self.tabs.push((title, Box::new(build)));
+        self.tabs.push((title, icon, Box::new(build)));
     }
 
     /// Offer structure (outline, type view) for the files the provider handles.

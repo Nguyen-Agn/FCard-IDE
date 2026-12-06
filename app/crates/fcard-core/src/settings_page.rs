@@ -55,10 +55,11 @@ fn controls(
         let label = if on { "On" } else { "Off" };
         return Some(row.child(button(ws, label, on, choice((!on).into()))));
     }
-    let (low, high) = match key {
-        "font_size" => (6, 40),
-        "tab_size" => (1, 16),
-        _ => (1, 99),
+    let (low, high, by) = match key {
+        "font_size" => (6, 40, 1),
+        "tab_size" => (1, 16, 1),
+        "opacity" => (30, 100, 5),
+        _ => (1, 99, 1),
     };
     let shown = value.to_string();
     // Font sizes are floats; the step is always a whole number.
@@ -66,7 +67,7 @@ fn controls(
     let now = value.as_f64()?.round() as i64;
     let step = |label, to: i64| button(ws, label, false, choice(to.clamp(low, high).into()));
     Some(
-        row.child(step("−", now - 1))
+        row.child(step("−", now - by))
             .child(
                 div()
                     .w_10()
@@ -74,7 +75,7 @@ fn controls(
                     .justify_center()
                     .child(SharedString::from(shown)),
             )
-            .child(step("+", now + 1)),
+            .child(step("+", now + by)),
     )
 }
 

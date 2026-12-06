@@ -556,7 +556,6 @@ fn cancel_on_escape(me: &Entity<TreeView>, ev: &KeyDownEvent, cx: &mut App) {
 impl Render for TreeView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let me = cx.entity();
-        let sidebar = cx.theme().sidebar;
         let ws = self.ws.clone();
         let menu_owner = me.clone();
         let guides = self.guides.clone();
@@ -565,9 +564,9 @@ impl Render for TreeView {
             row(&ws, g, (ix, entry), window, cx)
         })
         .context_menu(move |_, entry, menu, _, _| context_menu(&menu_owner, entry, menu));
+        // No background of its own: it sits on the workspace's translucent outer layer.
         v_flex()
             .size_full()
-            .bg(sidebar)
             .on_action(cx.listener(|v, _: &NewFile, w, cx| v.act(Op::NewFile, w, cx)))
             .on_action(cx.listener(|v, _: &NewFolder, w, cx| v.act(Op::NewFolder, w, cx)))
             .on_action(cx.listener(|v, _: &RenameEntry, w, cx| v.act(Op::Rename, w, cx)))

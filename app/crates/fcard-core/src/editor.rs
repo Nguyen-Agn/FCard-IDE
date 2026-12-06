@@ -10,6 +10,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         input::Editor,
+        tooltip::Tooltip,
         v_flex,
     },
     div,
@@ -84,18 +85,14 @@ impl Workspace {
                 self.tab_scroll.scroll_to_item(child);
             }
         }
-        let theme = cx.theme();
-        let (border, muted, bar_bg) = (theme.border, theme.muted_foreground, theme.tab_bar);
-        let tabs = self.render_tabs(cx);
-        let extra_tab = self.render_extra_tab(cx);
-        let extensions_tab = self.render_extensions_tab(cx);
+        let muted = cx.theme().muted_foreground;
         let shown = self.extra_tab.as_ref().filter(|_| self.extra_tab_shown);
         let body = match self.active.and_then(|ix| self.docs.get(ix)) {
             _ if self.extensions_shown() && self.page == crate::workspace::Page::Settings => {
                 self.render_settings(cx).into_any_element()
             }
             _ if self.extensions_shown() => self.render_extensions(cx).into_any_element(),
-            _ if let Some((_, view)) = shown => view.clone().into_any_element(),
+            _ if let Some((_, _, view)) = shown => view.clone().into_any_element(),
             Some(doc) if doc.is_ready() => v_flex()
                 .size_full()
                 .children(Self::render_banner(doc, cx))
@@ -106,6 +103,7 @@ impl Workspace {
                             .readonly(doc.virtual_doc)
                             .bordered(false)
                             .rounded_none()
+                            .rounded_b_lg()
                             .size_full(),
                     ),
                 )
@@ -129,32 +127,42 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
+            .child(self.render_tab_bar(cx))
+            .child(div().flex_1().min_h_0().child(body))
+    }
+
+    /// Drawn inside a rounded card: GPUI clips to rectangles, so the bar rounds its own top.
+    fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let (border, bar_bg) = (theme.border, theme.tab_bar);
+        let tabs = self.render_tabs(cx);
+        let extra_tab = self.render_extra_tab(cx);
+        let extensions_tab = self.render_extensions_tab(cx);
+        h_flex()
+            .h(rems(ROW_REM))
+            .flex_none()
+            .min_w_0()
+            .px_2()
+            .rounded_t_lg()
+            .bg(bar_bg)
+            .border_b_1()
+            .border_color(border)
             .child(
                 h_flex()
-                    .h(rems(ROW_REM))
-                    .flex_none()
+                    .id("tab-strip")
+                    .size_full()
                     .min_w_0()
-                    .bg(bar_bg)
-                    .border_b_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .id("tab-strip")
-                            .size_full()
-                            .min_w_0()
-                            .overflow_x_scroll()
-                            .track_scroll(&self.tab_scroll)
-                            .children(extra_tab)
-                            .children(tabs)
-                            .children(extensions_tab),
-                    ),
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tab_scroll)
+                    .children(extra_tab)
+                    .children(tabs)
+                    .children(extensions_tab),
             )
-            .child(div().flex_1().min_h_0().child(body))
     }
 
     /// The extra's own tab (e.g. the global graph), styled like a document tab.
     fn render_extra_tab(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let (title, _) = self.extra_tab.as_ref()?;
+        let (title, icon) = self.extra_tab.as_ref().map(|t| (t.0, t.1))?;
         let theme = cx.theme();
         let (border, active_bg, primary) = (theme.border, theme.tab_active, theme.primary);
         let shown = self.extra_tab_shown;
@@ -179,7 +187,8 @@ impl Workspace {
                             .bg(primary),
                     )
                 })
-                .child(*title)
+                .child(Icon::default().path(icon).small())
+                .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
                 .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
                     ws.show_extra_tab(true, window, cx);
                 })),
@@ -415,9 +424,6 @@ impl Workspace {
             .flex_none()
             .px_2()
             .justify_between()
-            .bg(cx.theme().status_bar)
-            .border_t_1()
-            .border_color(cx.theme().border)
             .text_xs()
             .child(h_flex().gap_3().children(self.status.clone()))
             .child(

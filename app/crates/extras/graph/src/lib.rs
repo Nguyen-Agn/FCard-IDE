@@ -103,7 +103,7 @@ impl Extra for Graph {
             view.into()
         });
         let m = model.clone();
-        host.center_tab(TITLE, move |_, cx| {
+        host.center_tab(TITLE, "icons/network.svg", move |_, cx| {
             let view = cx.new(|cx| GraphView::new(Mode::Global, m, cx));
             cx.set_global(GlobalHandle(view.clone()));
             view.into()

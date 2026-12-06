@@ -18,6 +18,8 @@ pub struct EditorSettings {
     pub tab_size: usize,
     /// "system" (follow the OS: `FCard` light or dark) or a key of [`THEMES`].
     pub theme: String,
+    /// Opacity of the window around the editor cards, in percent (30 to 100).
+    pub opacity: u8,
 }
 
 impl Default for EditorSettings {
@@ -28,11 +30,19 @@ impl Default for EditorSettings {
             tab_size: 4,
             animations: true,
             theme: "system".into(),
+            opacity: 85,
         }
     }
 }
 
-const EDITOR_KEYS: [&str; 5] = ["animations", "autosave", "font_size", "tab_size", "theme"];
+const EDITOR_KEYS: [&str; 6] = [
+    "animations",
+    "autosave",
+    "font_size",
+    "opacity",
+    "tab_size",
+    "theme",
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -70,6 +80,7 @@ fn hint(key: &str) -> Option<&'static str> {
         "editor.font_size" => "Editor text size, in points.",
         "editor.animations" => "Fades and slides of buttons, panels and the graph.",
         "editor.tab_size" => "Spaces per indent level (1 to 16).",
+        "editor.opacity" => "Opacity of the window around the editor, in percent (30 to 100).",
         "editor.theme" => {
             "\"system\" (follows the OS), \"light\", \"dark\", \"ayu-light\", \"ayu-mirage\", \"ayu-dark\"."
         }
@@ -541,6 +552,13 @@ mod tests {
         s.set("editor", "tab_size", 2.into());
         s.set("editor", "autosave", "yes".into());
         assert_eq!((s.editor.tab_size, s.editor.autosave), (2, true));
+    }
+
+    #[test]
+    fn opacity_is_a_known_editor_key() {
+        let (s, w) = parse_settings("[editor]\nopacity = 60\n").unwrap();
+        assert_eq!((s.editor.opacity, w.len()), (60, 0));
+        assert_eq!(Settings::default().editor.opacity, 85);
     }
 
     #[test]

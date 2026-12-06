@@ -195,6 +195,11 @@ impl Workspace {
             ThemeMode::Light
         };
         Theme::change(mode, None, cx);
+        // Root paints `tokens.background` under the whole window: make it the translucent outer
+        // layer. Cards and the editor use the opaque `background`.
+        let alpha = f32::from(self.settings.editor.opacity.clamp(30, 100)) / 100.;
+        let theme = Theme::global_mut(cx);
+        theme.tokens.background = theme.background.opacity(alpha).into();
         // Every animation of the app skips itself under GPUI's reduce-motion flag.
         cx.set_reduce_motion(!self.settings.editor.animations);
         self.apply_scale(window, cx);

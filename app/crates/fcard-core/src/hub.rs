@@ -53,15 +53,12 @@ pub fn render_hub(commands: &Commands, window: &mut Window, cx: &mut App) -> imp
         .id("hub")
         .w_full()
         .flex_none()
-        // Height follows the wrapped rows; the 1 px is the top border.
-        .max_h(px(CELL * MAX_ROWS + 1.))
+        // Height follows the wrapped rows.
+        .max_h(px(CELL * MAX_ROWS))
         .flex_wrap()
         .content_start()
         .items_start()
         .overflow_y_scroll()
-        .bg(cx.theme().sidebar)
-        .border_t_1()
-        .border_color(cx.theme().border)
         .children(cells)
 }
 

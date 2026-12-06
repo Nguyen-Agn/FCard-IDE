@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use crate::workspace::Workspace;
 use gpui_kit::{
-    App, Context, ParentElement as _, SharedString, WeakEntity, Window,
+    App, Context, ParentElement as _, SharedString, Styled as _, WeakEntity, Window,
     component::{
-        WindowExt as _,
+        ActiveTheme as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
         dialog::DialogFooter,
         notification::Notification,
@@ -68,7 +68,7 @@ impl Choice {
 }
 
 pub fn ask(window: &mut Window, cx: &mut App, title: String, body: String, choices: Vec<Choice>) {
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let buttons = choices.iter().enumerate().map(|(i, c)| {
             let run = c.run.clone();
             let button = Button::new(c.label)
@@ -79,7 +79,9 @@ pub fn ask(window: &mut Window, cx: &mut App, title: String, body: String, choic
                 });
             if i == 0 { button.primary() } else { button }
         });
+        // Solid: the theme's `tokens.background` is the translucent window layer.
         dialog
+            .bg(cx.theme().background)
             .title(title.clone())
             .child(body.clone())
             .footer(DialogFooter::new().children(buttons))

@@ -16,7 +16,7 @@ use fcard_logic::{
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, Global,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, Styled as _,
-    Task, TitlebarOptions, Window, WindowOptions,
+    Task, TitlebarOptions, Window, WindowBackgroundAppearance, WindowOptions,
     component::{ActiveTheme as _, Theme, h_resizable, resizable_panel, v_flex, v_resizable},
     div, px,
 };
@@ -36,6 +36,8 @@ use crate::{
 const LEFT_WIDTH: f32 = 240.0;
 const RIGHT_WIDTH: f32 = 300.0;
 const BOTTOM_HEIGHT: f32 = 200.0;
+/// Gap around the floating center cards (Zen-style layout).
+const CARD_GAP: f32 = 6.0;
 
 /// Everything the binary hands to the core.
 pub struct Boot {
@@ -127,7 +129,7 @@ pub struct Workspace {
     pub(crate) left: Vec<(&'static str, &'static str, AnyView)>,
     pub(crate) left_shown: usize,
     /// An extra's tab in `Center` and whether it is the one shown.
-    pub(crate) extra_tab: Option<(&'static str, AnyView)>,
+    pub(crate) extra_tab: Option<(&'static str, &'static str, AnyView)>,
     pub(crate) extra_tab_shown: bool,
     /// The Extensions tab: `None` closed, else whether it is the one shown.
     pub(crate) extensions: Option<bool>,
@@ -161,7 +163,7 @@ pub struct Workspace {
 struct Parts {
     views: Vec<(Slot, ViewBuilder)>,
     left: Vec<(&'static str, &'static str, ViewBuilder)>,
-    tabs: Vec<(&'static str, ViewBuilder)>,
+    tabs: Vec<(&'static str, &'static str, ViewBuilder)>,
     defaults: serde_json::Map<String, serde_json::Value>,
     handlers: Vec<EventHandler>,
     providers: Vec<Arc<dyn StructureProvider>>,
@@ -171,7 +173,7 @@ struct Activated {
     commands: Vec<crate::contracts::Command>,
     views: Vec<(Slot, ViewBuilder)>,
     left: Vec<(&'static str, &'static str, ViewBuilder)>,
-    tabs: Vec<(&'static str, ViewBuilder)>,
+    tabs: Vec<(&'static str, &'static str, ViewBuilder)>,
     defaults: serde_json::Map<String, serde_json::Value>,
     handlers: Vec<EventHandler>,
     providers: Vec<Arc<dyn StructureProvider>>,
@@ -235,6 +237,7 @@ pub fn open_workspace(
             title: Some("FCard".into()),
             ..Default::default()
         }),
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
     let (window, ws) = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -339,8 +342,12 @@ impl Workspace {
             self.left.push((title, icon, build(window, cx)));
         }
         self.setting_defaults = defaults;
-        for (title, build) in tabs {
-            if self.extra_tab.replace((title, build(window, cx))).is_some() {
+        for (title, icon, build) in tabs {
+            if self
+                .extra_tab
+                .replace((title, icon, build(window, cx)))
+                .is_some()
+            {
                 log::warn!("a center tab is already taken; the later one ({title}) wins");
             }
         }
@@ -563,7 +570,6 @@ impl Workspace {
     /// Left | center over bottom | right over hub, every divider draggable.
     fn render_columns(
         &mut self,
-        border: gpui_kit::Hsla,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -576,13 +582,14 @@ impl Workspace {
         // any column width; past `MAX_ROWS` it scrolls).
         let right_col = v_flex()
             .size_full()
-            .bg(cx.theme().sidebar)
-            .border_l_1()
-            .border_color(border)
             .child(div().flex_1().min_h_0().children(right))
             .child(render_hub(&self.commands, window, cx));
+        let card_bg = cx.theme().background;
         let middle = v_resizable("ws-middle")
-            .child(resizable_panel().child(self.render_center(window, cx)))
+            .with_handle_appearance(no_hairline())
+            .child(
+                resizable_panel().child(card(card_bg).flex().child(self.render_center(window, cx))),
+            )
             .child(
                 resizable_panel()
                     .visible(bottom_view.is_some())
@@ -591,25 +598,19 @@ impl Workspace {
                     .child(
                         div()
                             .size_full()
-                            .border_t_1()
-                            .border_color(border)
-                            .children(bottom_view),
+                            .pt(px(CARD_GAP))
+                            .child(card(card_bg).children(bottom_view)),
                     ),
             );
+        let middle = div().size_full().p(px(CARD_GAP)).child(middle);
         h_resizable("ws-columns")
+            .with_handle_appearance(no_hairline())
             .child(
                 resizable_panel()
                     .visible(left.is_some())
                     .size(px(LEFT_WIDTH))
                     .size_range(px(120.)..px(1200.))
-                    .child(
-                        div()
-                            .size_full()
-                            .bg(cx.theme().sidebar)
-                            .border_r_1()
-                            .border_color(border)
-                            .children(left),
-                    ),
+                    .child(div().size_full().children(left)),
             )
             .child(resizable_panel().child(middle))
             .child(
@@ -619,6 +620,16 @@ impl Workspace {
                     .child(right_col),
             )
     }
+}
+
+/// A floating pane on the translucent outer layer (Zen-style).
+fn card(bg: gpui_kit::Hsla) -> gpui_kit::Div {
+    div().size_full().rounded_lg().bg(bg).shadow_md()
+}
+
+/// Dividers stay draggable but draw nothing: the gaps between cards already separate them.
+fn no_hairline() -> gpui_kit::base::ResizeHandleRenderer {
+    Rc::new(|_, _, _| Some(div().into_any_element()))
 }
 
 impl Render for Workspace {
@@ -631,15 +642,14 @@ impl Render for Workspace {
             });
         }
         let theme = cx.theme();
-        let (border, bg, fg) = (theme.border, theme.background, theme.foreground);
+        let fg = theme.foreground;
         let overlay = self.slots.get(&Slot::Overlay).cloned();
-        let top = self.render_columns(border, window, cx);
+        let top = self.render_columns(window, cx);
         v_flex()
             .id("workspace")
             .key_context("Workspace")
             .track_focus(&self.focus)
             .size_full()
-            .bg(bg)
             .text_color(fg)
             .on_action(cx.listener(|ws, _: &commands::OpenFolder, window, cx| {
                 ws.open_folder_dialog(window, cx);
